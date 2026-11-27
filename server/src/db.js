@@ -91,6 +91,21 @@ function migrate(db) {
     if (jobCols.length && !jobCols.includes('valuables_in_vehicle')) {
       db.run('ALTER TABLE jobs ADD COLUMN valuables_in_vehicle TEXT');
     }
+    // Photos / documents attached to a job (files live on disk next to the database)
+    db.run(`
+      CREATE TABLE IF NOT EXISTS job_attachments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+        original_name TEXT NOT NULL,
+        stored_name TEXT NOT NULL,
+        mime_type TEXT,
+        size_bytes INTEGER,
+        note TEXT,
+        uploaded_by_admin_user_id INTEGER REFERENCES admin_users(id),
+        created_at TEXT DEFAULT (datetime('now'))
+      )
+    `);
+    db.run('CREATE INDEX IF NOT EXISTS idx_job_attachments_job ON job_attachments(job_id)');
     // Mechanics a supervisor has assigned to a job (they can only log hours on these while in progress)
     db.run(`
       CREATE TABLE IF NOT EXISTS job_mechanics (

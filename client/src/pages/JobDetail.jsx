@@ -3,6 +3,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import { api } from '../api';
 import { REPEAT_REASONS, repeatReasonLabel } from '../utils/repeatReasons';
 import JobInvoiceLpoIprPanel from '../components/JobInvoiceLpoIprPanel';
+import JobAttachments from '../components/JobAttachments';
 import InvoiceLineVatSelect from '../components/InvoiceLineVatSelect';
 import StockItemSearchInput from '../components/StockItemSearchInput';
 import { useAdmin } from '../auth/AdminContext';
@@ -2122,6 +2123,8 @@ export default function JobDetail() {
           </p>
         </div>
       )}
+
+      <JobAttachments jobId={job.id} />
 
       {!isMechanic && (
       <div className="card">

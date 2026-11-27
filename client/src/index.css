@@ -1183,3 +1183,26 @@ tr.lp-row:hover > td { background: #fafaf8; }
 .repeat-visit-open { color: #c8102e; font-weight: 600; }
 .repeat-visit-done { color: #2e7d32; }
 .report-repeat-reasons { font-size: 0.75rem; color: var(--text-muted); white-space: normal; max-width: 12rem; margin-left: auto; }
+
+/* Job page: Files & photos */
+.job-attachments .att-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; }
+.att-count { display: inline-block; margin-left: 0.5rem; padding: 0 0.5rem; border-radius: 999px; background: var(--bg); border: 1px solid var(--border); font-size: 0.8rem; font-weight: 600; vertical-align: middle; }
+.att-drop { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; padding: 0.75rem; border: 2px dashed var(--border); border-radius: var(--radius); background: var(--bg); }
+.att-drop-active { border-color: var(--accent, #2563eb); background: #eef4ff; }
+.att-note { flex: 1 1 220px; min-width: 0; }
+.att-hint { font-size: 0.8rem; color: var(--text-muted); }
+.att-busy { margin-top: 0.5rem; font-size: 0.85rem; color: var(--text-muted); }
+.att-error { margin-top: 0.5rem; font-size: 0.85rem; color: #c8102e; }
+.att-empty { margin: 0.75rem 0 0; color: var(--text-muted); font-size: 0.9rem; }
+.att-grid { list-style: none; margin: 0.9rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0.75rem; }
+.att-item { display: flex; gap: 0.65rem; padding: 0.5rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface, #fff); min-width: 0; }
+.att-preview { flex: 0 0 72px; width: 72px; height: 72px; padding: 0; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: var(--bg); cursor: pointer; display: grid; place-items: center; }
+.att-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.att-icon { font-size: 0.8rem; font-weight: 700; color: var(--text-muted); letter-spacing: 0.04em; }
+.att-meta { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 0.15rem; }
+.att-name { font-weight: 600; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.att-caption { font-size: 0.82rem; }
+.att-sub { font-size: 0.75rem; color: var(--text-muted); }
+.att-actions { display: flex; gap: 0.75rem; margin-top: auto; }
+.att-link { background: none; border: 0; padding: 0; color: var(--accent, #2563eb); cursor: pointer; font-size: 0.82rem; }
+.att-remove { color: #c8102e; }
