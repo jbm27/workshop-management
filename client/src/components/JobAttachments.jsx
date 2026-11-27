@@ -54,7 +54,7 @@ export default function JobAttachments({ jobId }) {
   const [items, setItems] = useState(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState('');
-  const [error, setError] = useState('');
+  const [errors, setErrors] = useState([]);
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef(null);
   const canManage = !!admin?.permissions?.can_manage_team_members;
@@ -66,26 +66,28 @@ export default function JobAttachments({ jobId }) {
       .then(setItems)
       .catch((e) => {
         setItems([]);
-        setError(e.message);
+        setErrors([e.message]);
       });
   }, [jobId]);
 
   const upload = async (fileList) => {
     const files = [...(fileList || [])];
     if (!files.length) return;
-    setError('');
-    for (const f of files) {
+    const problems = [];
+    setErrors([]);
+    for (const [i, f] of files.entries()) {
       if (f.size > MAX_BYTES) {
-        setError(`${f.name} is too big (15 MB max).`);
+        problems.push(`${f.name}: too big (15 MB max).`);
         continue;
       }
-      setBusy(`Uploading ${f.name}…`);
+      setBusy(files.length > 1 ? `Uploading ${i + 1} of ${files.length}: ${f.name}…` : `Uploading ${f.name}…`);
       try {
         setItems(await api.jobs.uploadAttachment(jobId, f, note.trim()));
       } catch (e) {
-        setError(`${f.name}: ${e.message}`);
+        problems.push(`${f.name}: ${e.message}`);
       }
     }
+    setErrors(problems);
     setBusy('');
     setNote('');
     if (inputRef.current) inputRef.current.value = '';
@@ -161,7 +163,14 @@ export default function JobAttachments({ jobId }) {
         <span className="att-hint">or drag files here · photos, PDF, Word, Excel · 15 MB max</span>
       </div>
       {busy && <div className="att-busy">{busy}</div>}
-      {error && <div className="att-error">{error}</div>}
+      {errors.length > 0 && (
+        <div className="att-error">
+          {errors.length > 1 && <strong>{errors.length} files were not added:</strong>}
+          {errors.map((m) => (
+            <div key={m}>{m}</div>
+          ))}
+        </div>
+      )}
       {items && items.length === 0 && !busy && <p className="att-empty">No files yet.</p>}
       {items && items.length > 0 && (
         <ul className="att-grid">
