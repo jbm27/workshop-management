@@ -5,3 +5,4 @@ server/db/workshop.db
 .env
 *.log
 .DS_Store
+server/db/uploads/

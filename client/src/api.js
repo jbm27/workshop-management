@@ -128,6 +128,9 @@ export const api = {
       return api.get('/jobs' + (sp.toString() ? '?' + sp : ''));
     },
     get: (id) => api.get(`/jobs/${id}`),
+    repeatReasons: () => api.get('/jobs/repeat-reasons'),
+    setRepeatReason: (id, repeat_reason, repeat_reason_notes) =>
+      api.put(`/jobs/${id}/repeat-reason`, { repeat_reason, repeat_reason_notes }),
     forRepeatLink: (q) => {
       const qs = q != null && String(q).trim() !== '' ? `?q=${encodeURIComponent(String(q).trim())}` : '';
       return api.get(`/jobs/for-repeat-link${qs}`);
@@ -148,7 +151,37 @@ export const api = {
     addIdleTimeLog: (body) => api.post('/jobs/time-logs/idle', body),
     deleteTimeLog: (jobId, logId) => api.delete(`/jobs/${jobId}/time-logs/${logId}`),
     deleteIdleTimeLog: (logId) => api.delete(`/jobs/time-logs/idle/${logId}`),
+    forTimeLog: (q) => api.get('/jobs/for-time-log' + (q ? `?q=${encodeURIComponent(q)}` : '')),
+    setMechanics: (jobId, admin_user_ids) => api.put(`/jobs/${jobId}/mechanics`, { admin_user_ids }),
     myTimeLogs: (date) => api.get('/jobs/time-logs/mine' + (date ? `?date=${encodeURIComponent(date)}` : '')),
+    attachments: (jobId) => api.get(`/jobs/${jobId}/attachments`),
+    /** Upload one file (the body is the file itself). Returns the updated list. */
+    uploadAttachment: async (jobId, file, note) => {
+      const token = typeof window !== 'undefined' ? window.localStorage.getItem('admin_token') : null;
+      const qs = new URLSearchParams({ filename: file.name });
+      if (note) qs.set('note', note);
+      const res = await fetch(API + `/jobs/${encodeURIComponent(jobId)}/attachments?${qs}`, {
+        method: 'POST',
+        headers: { 'Content-Type': file.type || 'application/octet-stream', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: file,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || res.statusText);
+      return data;
+    },
+    /** Fetch a file with the login token and return it as a Blob (for previews / opening). */
+    attachmentBlob: async (jobId, attId) => {
+      const token = typeof window !== 'undefined' ? window.localStorage.getItem('admin_token') : null;
+      const res = await fetch(API + `/jobs/${encodeURIComponent(jobId)}/attachments/${attId}/file`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || res.statusText);
+      }
+      return res.blob();
+    },
+    deleteAttachment: (jobId, attId) => api.delete(`/jobs/${jobId}/attachments/${attId}`),
     downloadJobSummaryPdf: async (jobId) => {
       const token = typeof window !== 'undefined' ? window.localStorage.getItem('admin_token') : null;
       const headers = {};

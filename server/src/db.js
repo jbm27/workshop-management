@@ -91,6 +91,32 @@ function migrate(db) {
     if (jobCols.length && !jobCols.includes('valuables_in_vehicle')) {
       db.run('ALTER TABLE jobs ADD COLUMN valuables_in_vehicle TEXT');
     }
+    // Photos / documents attached to a job (files live on disk next to the database)
+    db.run(`
+      CREATE TABLE IF NOT EXISTS job_attachments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+        original_name TEXT NOT NULL,
+        stored_name TEXT NOT NULL,
+        mime_type TEXT,
+        size_bytes INTEGER,
+        note TEXT,
+        uploaded_by_admin_user_id INTEGER REFERENCES admin_users(id),
+        created_at TEXT DEFAULT (datetime('now'))
+      )
+    `);
+    db.run('CREATE INDEX IF NOT EXISTS idx_job_attachments_job ON job_attachments(job_id)');
+    // Mechanics a supervisor has assigned to a job (they can only log hours on these while in progress)
+    db.run(`
+      CREATE TABLE IF NOT EXISTS job_mechanics (
+        job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+        admin_user_id INTEGER NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,
+        assigned_by_admin_user_id INTEGER REFERENCES admin_users(id),
+        assigned_at TEXT DEFAULT (datetime('now')),
+        PRIMARY KEY (job_id, admin_user_id)
+      )
+    `);
+    db.run('CREATE INDEX IF NOT EXISTS idx_job_mechanics_user ON job_mechanics(admin_user_id)');
     // Customer portal: M-Pesa confirmation codes customers submit; staff confirm them into real payments
     db.run(`
       CREATE TABLE IF NOT EXISTS portal_payment_claims (
@@ -274,6 +300,13 @@ function migrate(db) {
     }
     if (!jobCols.includes('related_job_id')) {
       db.run('ALTER TABLE jobs ADD COLUMN related_job_id INTEGER REFERENCES jobs(id) ON DELETE SET NULL');
+    }
+    // Why a repeat (goodwill) job happened: workmanship / faulty_part / misdiagnosis / not_our_fault / other
+    if (!jobCols.includes('repeat_reason')) {
+      db.run('ALTER TABLE jobs ADD COLUMN repeat_reason TEXT');
+    }
+    if (!jobCols.includes('repeat_reason_notes')) {
+      db.run('ALTER TABLE jobs ADD COLUMN repeat_reason_notes TEXT');
     }
     if (!jobCols.includes('order_number')) {
       db.run('ALTER TABLE jobs ADD COLUMN order_number TEXT');

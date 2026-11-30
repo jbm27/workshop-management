@@ -3,6 +3,7 @@ import cors from 'cors';
 import { initDb, db, reloadDbFromDisk, dbPath } from './db.js';
 import { customersRouter } from './routes/customers.js';
 import { vehiclesRouter } from './routes/vehicles.js';
+import { jobAttachmentsRouter } from './routes/jobAttachments.js';
 import { jobsRouter } from './routes/jobs.js';
 import { invoicesRouter } from './routes/invoices.js';
 import { jobTypesRouter } from './routes/jobTypes.js';
@@ -33,6 +34,7 @@ app.use(express.json());
 
 app.use('/api/customers', customersRouter);
 app.use('/api/vehicles', vehiclesRouter);
+app.use('/api/jobs', jobAttachmentsRouter);
 app.use('/api/jobs', jobsRouter);
 app.use('/api/invoices', invoicesRouter);
 app.use('/api/job-types', jobTypesRouter);
