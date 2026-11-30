@@ -65,3 +65,39 @@ export function bumpSequenceFromInvoiceNumber(invoiceNumber) {
     bumpSequenceValue('quote_number', parseInt(quoM[1], 10), QUOTE_SEQUENCE_BASELINE);
   }
 }
+
+/**
+ * Invoice number for a job's invoice: the job card number with INV- instead of J
+ * (J47480 → INV-47480, repeat visit J47480-1 → INV-47480-1). Returns null if the job has no
+ * standard J number or that invoice number is already used (the caller then falls back).
+ */
+export function invoiceNumberForJob(jobId) {
+  const job = db.prepare('SELECT job_number FROM jobs WHERE id = ?').get(jobId);
+  const m = /^J(\d+(?:-\d+)?)$/i.exec(String(job?.job_number || '').trim());
+  if (!m) return null;
+  const num = `INV-${m[1]}`;
+  if (isInvoiceNumberTaken(num)) return null;
+  return num;
+}
+
+/**
+ * Number for an invoice that isn't tied to a job (or whose job number can't be reused).
+ * Draws from the same counter as job numbers and reserves that job number too, so a later job
+ * never finds "its" invoice number already taken.
+ */
+export function nextStandaloneInvoiceNumber() {
+  for (const seq of ['job_number', 'invoice_number']) {
+    db.prepare('INSERT OR IGNORE INTO sequences (name, value) VALUES (?, ?)').run(seq, JOB_INVOICE_SEQUENCE_BASELINE);
+  }
+  const jobSeq = Number(db.prepare("SELECT value FROM sequences WHERE name = 'job_number'").get()?.value) || JOB_INVOICE_SEQUENCE_BASELINE;
+  const invSeq = Number(db.prepare("SELECT value FROM sequences WHERE name = 'invoice_number'").get()?.value) || JOB_INVOICE_SEQUENCE_BASELINE;
+  let n = Math.max(jobSeq, invSeq) + 1;
+  while (isInvoiceNumberTaken(`INV-${n}`) || isJobNumberTaken(`J${n}`)) n += 1;
+  db.prepare("UPDATE sequences SET value = ? WHERE name IN ('job_number', 'invoice_number')").run(n);
+  return `INV-${n}`;
+}
+
+/** Job invoice number (matching the job card), or the next standalone number if that can't be used. */
+export function invoiceNumberForJobOrNext(jobId) {
+  return (jobId ? invoiceNumberForJob(jobId) : null) || nextStandaloneInvoiceNumber();
+}

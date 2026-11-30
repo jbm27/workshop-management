@@ -240,7 +240,7 @@ export default function Invoices() {
       <div className="search-bar">
         <input
           type="search"
-          placeholder="Search by number, customer, vehicle, notes…"
+          placeholder="Search by number, customer, vehicle, description…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           style={{ flex: '1 1 200px', minWidth: '12rem', maxWidth: '28rem' }}
@@ -260,6 +260,7 @@ export default function Invoices() {
                 <th>Number</th>
                 <th>Customer</th>
                 <th>Vehicle</th>
+                <th>Description</th>
                 <th>Created</th>
                 <th>Total</th>
                 <th>Balance</th>
@@ -267,12 +268,14 @@ export default function Invoices() {
               </tr>
             </thead>
             <tbody>
-              {loading && <tr><td colSpan={7}>Loading…</td></tr>}
-              {!loading && list.length === 0 && <tr><td colSpan={7} className="empty">No invoices or quotes</td></tr>}
+              {loading && <tr><td colSpan={8}>Loading…</td></tr>}
+              {!loading && list.length === 0 && <tr><td colSpan={8} className="empty">No invoices or quotes</td></tr>}
               {!loading && list.map((i) => {
                 const isInv = i.type === 'invoice';
                 const bal = isInv ? Number(i.balance) : null;
                 const vehicleLabel = [i.registration, i.vehicle_make, i.vehicle_model].filter(Boolean).join(' ');
+                // Job description for job invoices/quotes; otherwise the first line of the document notes.
+                const description = String(i.job_description || i.notes || '').split('\n')[0].trim();
                 return (
                   <tr key={i.id}>
                     <td>
@@ -282,6 +285,9 @@ export default function Invoices() {
                     </td>
                     <td>{i.customer_name}</td>
                     <td style={{ color: vehicleLabel ? undefined : 'var(--text-muted)' }}>{vehicleLabel || '—'}</td>
+                    <td className="inv-list-desc" title={description || undefined}>
+                      {description || <span style={{ color: 'var(--text-muted)' }}>—</span>}
+                    </td>
                     <td style={{ whiteSpace: 'nowrap' }}>
                       {i.created_at ? new Date(i.created_at).toLocaleDateString() : '—'}
                     </td>

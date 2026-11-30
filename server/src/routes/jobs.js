@@ -14,7 +14,9 @@ import {
   QUOTE_SEQUENCE_BASELINE,
   normalizeDocumentNumber,
   isJobNumberTaken,
+  isInvoiceNumberTaken,
   bumpSequenceFromJobNumber,
+  invoiceNumberForJobOrNext,
 } from '../sequences.js';
 import {
   checkJobIntakeHandover,
@@ -49,7 +51,9 @@ function assertNotMechanic(req, res) {
 
 function nextJobNumber() {
   const row = db.prepare('SELECT value FROM sequences WHERE name = ?').get('job_number');
-  const next = (row?.value ?? JOB_INVOICE_SEQUENCE_BASELINE) + 1;
+  let next = (row?.value ?? JOB_INVOICE_SEQUENCE_BASELINE) + 1;
+  // Skip numbers already used by a job or by an invoice, so the job's invoice can be INV-{same number}.
+  while (isJobNumberTaken(`J${next}`) || isInvoiceNumberTaken(`INV-${next}`)) next += 1;
   db.prepare('UPDATE sequences SET value = ? WHERE name = ?').run(next, 'job_number');
   return `J${next}`;
 }
@@ -1249,20 +1253,13 @@ function nextQuoteNumber() {
   return `QUO-${next}`;
 }
 
-function nextInvoiceNumber() {
-  const row = db.prepare('SELECT value FROM sequences WHERE name = ?').get('invoice_number');
-  const next = (row?.value ?? JOB_INVOICE_SEQUENCE_BASELINE) + 1;
-  db.prepare('UPDATE sequences SET value = ? WHERE name = ?').run(next, 'invoice_number');
-  return `INV-${next}`;
-}
-
 /** Internal zero-revenue invoice so LPO/IPR and labour cost sync can attach to repeat jobs. */
 function ensureRepeatJobCostInvoice(jobId, customerId, vehicleId) {
   const jid = Number(jobId);
   if (!Number.isFinite(jid) || jid <= 0) return;
   const existing = db.prepare(`SELECT id FROM invoices WHERE job_id = ? AND type = 'invoice'`).get(jid);
   if (existing) return;
-  const invoice_number = nextInvoiceNumber();
+  const invoice_number = invoiceNumberForJobOrNext(jid);
   const taxRate = 0.16;
   const result = db
     .prepare(
@@ -1346,7 +1343,7 @@ jobsRouter.post('/:id/invoice', requireAdminAuth, (req, res) => {
   }
   const existing = db.prepare('SELECT id FROM invoices WHERE job_id = ? AND type = ?').get(req.params.id, 'invoice');
   if (existing) return res.status(400).json({ error: 'This job already has an invoice' });
-  const invoice_number = nextInvoiceNumber();
+  const invoice_number = invoiceNumberForJobOrNext(req.params.id);
   const taxRate = 0.16;
   const result = db.prepare(`
     INSERT INTO invoices (invoice_number, job_id, customer_id, vehicle_id, type, tax_rate)

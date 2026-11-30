@@ -8,6 +8,7 @@ import {
   normalizeDocumentNumber,
   isInvoiceNumberTaken,
   bumpSequenceFromInvoiceNumber,
+  invoiceNumberForJobOrNext,
 } from '../sequences.js';
 import {
   drawWorkshopDocumentHeader,
@@ -74,7 +75,8 @@ function fullInvoicePayload(invoiceId) {
   const inv = db.prepare(`
     SELECT i.*, c.name as customer_name, c.company_name as customer_company_name, c.registration_number as customer_registration_number,
       c.email as customer_email, c.phone as customer_phone, c.address as customer_address,
-      v.registration, v.make, v.model, v.vin, j.order_number as job_order_number, j.status as job_status
+      v.registration, v.make, v.model, v.vin, j.order_number as job_order_number, j.status as job_status,
+      j.job_number, j.description as job_description
     FROM invoices i
     LEFT JOIN customers c ON i.customer_id = c.id
     LEFT JOIN vehicles v ON i.vehicle_id = v.id
@@ -194,12 +196,6 @@ function resolveStockForInvoiceLine({ stock_item_id, description, unit_price, pu
   };
 }
 
-function nextInvoiceNumber() {
-  const row = db.prepare('SELECT value FROM sequences WHERE name = ?').get('invoice_number');
-  const next = (row?.value ?? JOB_INVOICE_SEQUENCE_BASELINE) + 1;
-  db.prepare('UPDATE sequences SET value = ? WHERE name = ?').run(next, 'invoice_number');
-  return `INV-${next}`;
-}
 
 /** Same sequence and format as job-attached quotes (`jobs` route). */
 function nextQuoteNumber() {
@@ -435,11 +431,13 @@ invoicesRouter.get('/', (req, res) => {
   const q = (req.query.q || '').trim();
   let stmt = `
     SELECT i.*, c.name as customer_name, v.registration, v.make AS vehicle_make, v.model AS vehicle_model,
+      j.job_number, j.description AS job_description,
       COALESCE(pay.amount_paid, 0) AS amount_paid,
       CASE WHEN i.type = 'invoice' THEN (i.total - COALESCE(pay.amount_paid, 0)) ELSE NULL END AS balance
     FROM invoices i
     LEFT JOIN customers c ON i.customer_id = c.id
     LEFT JOIN vehicles v ON i.vehicle_id = v.id
+    LEFT JOIN jobs j ON j.id = i.job_id
     LEFT JOIN (
       SELECT invoice_id, SUM(amount) AS amount_paid
       FROM invoice_payments
@@ -459,8 +457,9 @@ invoicesRouter.get('/', (req, res) => {
         i.invoice_number LIKE ? OR IFNULL(i.notes, '') LIKE ?
         OR IFNULL(c.name, '') LIKE ? OR IFNULL(v.registration, '') LIKE ?
         OR IFNULL(v.make, '') LIKE ? OR IFNULL(v.model, '') LIKE ?
+        OR IFNULL(j.description, '') LIKE ? OR IFNULL(j.job_number, '') LIKE ?
       )`;
-      params.push(like, like, like, like, like, like);
+      params.push(like, like, like, like, like, like, like, like);
     }
   }
   stmt += ' ORDER BY i.created_at DESC';
@@ -631,7 +630,8 @@ invoicesRouter.post('/', (req, res) => {
   const { job_id, customer_id, vehicle_id, type, due_date, notes, items, discount_percent } = req.body;
   if (!customer_id) return res.status(400).json({ error: 'customer_id is required' });
   const resolvedType = type || 'invoice';
-  const invoice_number = resolvedType === 'quote' ? nextQuoteNumber() : nextInvoiceNumber();
+  // A job's invoice gets the job card number (J47480 → INV-47480).
+  const invoice_number = resolvedType === 'quote' ? nextQuoteNumber() : invoiceNumberForJobOrNext(job_id || null);
   const taxRate = 0.16; // 16% VAT Kenya – make configurable
   const docDiscountPercent = normalizeDiscountPercent(discount_percent);
   const result = db.prepare(`
@@ -2015,18 +2015,18 @@ export function sendInvoicePdf(invoiceId, res, { allowProvisional = false } = {}
   const companyName = inv.customer_company_name ? String(inv.customer_company_name).trim() : '';
   const customerName = inv.customer_name ? String(inv.customer_name).trim() : '';
   if (companyName) {
-    doc.fontSize(11).font('Helvetica-Bold').text(companyName, customerColX, leftY);
+    doc.fontSize(11).font('Helvetica-Bold').text(companyName, customerColX, leftY, { width: detailColWidth });
     leftY = doc.y + 4;
     if (inv.customer_registration_number) {
       doc.fontSize(9).font('Helvetica').text(`Reg No: ${inv.customer_registration_number}`, customerColX, leftY, { width: detailColWidth });
       leftY = doc.y + 4;
     }
     if (customerName && customerName.toLowerCase() !== companyName.toLowerCase()) {
-      doc.text(`Contact: ${customerName}`, customerColX, leftY, { width: detailColWidth });
+      doc.fontSize(9).font('Helvetica').text(`Contact: ${customerName}`, customerColX, leftY, { width: detailColWidth });
       leftY = doc.y + 4;
     }
   } else {
-    doc.fontSize(11).font('Helvetica-Bold').text(customerName || '—', customerColX, leftY);
+    doc.fontSize(11).font('Helvetica-Bold').text(customerName || '—', customerColX, leftY, { width: detailColWidth });
     leftY = doc.y + 6;
   }
 

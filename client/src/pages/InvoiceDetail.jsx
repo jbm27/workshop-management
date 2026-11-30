@@ -331,7 +331,7 @@ export default function InvoiceDetail() {
   const lineDragDisabled =
     !inv ||
     inv.type !== 'quote' ||
-    !!inv.job_id ||
+    (!!inv.job_id && ['completed', 'cancelled'].includes(String(inv.job_status || ''))) ||
     !!editingItemId ||
     addQuoteItem ||
     addQuoteHeader;
@@ -375,7 +375,9 @@ export default function InvoiceDetail() {
   const amountPaid = Number(inv.amount_paid ?? payments.reduce((s, p) => s + Number(p.amount || 0), 0)) || 0;
   const balance = inv.type === 'invoice' ? Math.round((total - amountPaid) * 100) / 100 : null;
   const isQuote = inv.type === 'quote';
-  const canEditQuoteLines = isQuote && !inv.job_id;
+  // Job-linked quotes can be edited here too (same rules as on the job page) until the job is closed.
+  const jobClosed = !!inv.job_id && ['completed', 'cancelled'].includes(String(inv.job_status || ''));
+  const canEditQuoteLines = isQuote && !jobClosed;
   const canJobInvoicePdf =
     inv.type !== 'invoice' || !inv.job_id || canDownloadJobInvoicePdf({ status: inv.job_status });
   const quoteApprovedCount = isQuote ? items.filter((it) => !isHeaderLine(it) && isQuoteLineApproved(it)).length : 0;
@@ -641,6 +643,18 @@ export default function InvoiceDetail() {
 
       <div className="card">
         <h3 style={{ marginTop: 0 }}>Line items</h3>
+        {inv.type === 'invoice' && inv.job_id && (
+          <p style={{ fontSize: '0.88rem', margin: '0 0 0.75rem', padding: '0.5rem 0.75rem', background: 'var(--bg)', borderRadius: 'var(--radius)' }}>
+            This invoice belongs to job <strong>{inv.job_number || `#${inv.job_id}`}</strong>. Add or change its lines (parts,
+            LPOs, labour) on the{' '}
+            <Link to={`/jobs/${inv.job_id}`}>job page</Link>.
+          </p>
+        )}
+        {isQuote && jobClosed && (
+          <p style={{ fontSize: '0.88rem', margin: '0 0 0.75rem', color: 'var(--text-muted)' }}>
+            The job for this quote is closed, so its lines can no longer be changed.
+          </p>
+        )}
         {canEditQuoteLines && (
           <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: '0 0 0.75rem' }}>
             The <strong>Labour</strong> line is always quantity <strong>1</strong>; enter the quoted labour{' '}
@@ -972,7 +986,12 @@ export default function InvoiceDetail() {
                     </td>
                     <td style={{ whiteSpace: 'nowrap' }}>{invoiceVatLabel(it)}</td>
                     <td>{kes(invoiceLineNet(it))}</td>
-                    {canEditQuoteLines && (
+                    {canEditQuoteLines && it.moved_to_invoice_at && (
+                      <td style={{ fontSize: '0.82rem', color: 'var(--success)' }} title="Approved and moved to the job invoice">
+                        On invoice
+                      </td>
+                    )}
+                    {canEditQuoteLines && !it.moved_to_invoice_at && (
                       <td>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', alignItems: 'center' }}>
                           <button type="button" className="btn" onClick={() => setEditingItemId(it.id)}>Edit</button>
