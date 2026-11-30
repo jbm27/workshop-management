@@ -1076,6 +1076,19 @@ invoicesRouter.delete('/:id/items/:itemId', (req, res) => {
   if (!requireJobIntakeHandover(req, res)) return;
   const existing = db.prepare('SELECT id FROM invoice_items WHERE id = ? AND invoice_id = ?').get(req.params.itemId, req.params.id);
   if (!existing) return res.status(404).json({ error: 'Item not found' });
+  // Deleting the line would also delete the LPO / IPR lines ordered against it (cascade), so refuse.
+  const linkedDocs = db
+    .prepare(
+      `SELECT l.ref FROM lpo_lines ll JOIN lpos l ON l.id = ll.lpo_id WHERE ll.invoice_item_id = ?
+       UNION SELECT ip.ref FROM ipr_lines il JOIN iprs ip ON ip.id = il.ipr_id WHERE il.invoice_item_id = ?`,
+    )
+    .all(req.params.itemId, req.params.itemId)
+    .map((r) => r.ref);
+  if (linkedDocs.length) {
+    return res.status(400).json({
+      error: `This line has parts on ${linkedDocs.join(', ')}. Remove them from the LPO/IPR on the job page first, or edit the line instead.`,
+    });
+  }
   restoreStockDeductionForInvoiceItem(req.params.itemId);
   const result = db.prepare('DELETE FROM invoice_items WHERE id = ? AND invoice_id = ?').run(req.params.itemId, req.params.id);
   if (result.changes === 0) return res.status(404).json({ error: 'Item not found' });

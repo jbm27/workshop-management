@@ -286,7 +286,11 @@ export default function Invoices() {
                     <td>{i.customer_name}</td>
                     <td style={{ color: vehicleLabel ? undefined : 'var(--text-muted)' }}>{vehicleLabel || '—'}</td>
                     <td className="inv-list-desc" title={description || undefined}>
-                      {description || <span style={{ color: 'var(--text-muted)' }}>—</span>}
+                      {description ? (
+                        <span className="inv-list-desc-text">{description}</span>
+                      ) : (
+                        <span style={{ color: 'var(--text-muted)' }}>—</span>
+                      )}
                     </td>
                     <td style={{ whiteSpace: 'nowrap' }}>
                       {i.created_at ? new Date(i.created_at).toLocaleDateString() : '—'}
