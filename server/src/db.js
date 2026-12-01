@@ -106,6 +106,17 @@ function migrate(db) {
       )
     `);
     db.run('CREATE INDEX IF NOT EXISTS idx_job_attachments_job ON job_attachments(job_id)');
+    // Outside / external mechanics who worked on a job (name only; they have no login)
+    db.run(`
+      CREATE TABLE IF NOT EXISTS job_external_mechanics (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        added_by_admin_user_id INTEGER REFERENCES admin_users(id),
+        created_at TEXT DEFAULT (datetime('now'))
+      )
+    `);
+    db.run('CREATE INDEX IF NOT EXISTS idx_job_external_mechanics_job ON job_external_mechanics(job_id)');
     // Mechanics a supervisor has assigned to a job (they can only log hours on these while in progress)
     db.run(`
       CREATE TABLE IF NOT EXISTS job_mechanics (

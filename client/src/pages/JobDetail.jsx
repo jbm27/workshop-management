@@ -421,8 +421,10 @@ function RepeatVisitsCard({ visits }) {
 function AssignedMechanicsEditor({ job, onSaved }) {
   const [mechanics, setMechanics] = useState(null);
   const [adding, setAdding] = useState('');
+  const [externalName, setExternalName] = useState('');
   const [busy, setBusy] = useState(false);
   const assigned = job.assigned_mechanics || [];
+  const external = job.external_mechanics || [];
   const editable = job.status !== 'completed' && job.status !== 'cancelled';
   useEffect(() => {
     api.admin.users
@@ -441,11 +443,33 @@ function AssignedMechanicsEditor({ job, onSaved }) {
     }
   };
   const available = (mechanics || []).filter((m) => !assigned.some((a) => a.id === m.id));
+  const run = async (fn) => {
+    setBusy(true);
+    try {
+      onSaved(await fn());
+      return true;
+    } catch (err) {
+      alert(err.message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const addExternal = async () => {
+    const name = externalName.trim();
+    if (!name) return alert("Enter the external mechanic's name");
+    if (await run(() => api.jobs.addExternalMechanic(job.id, name))) {
+      setExternalName('');
+      setAdding('');
+    }
+  };
   return (
     <div className="assigned-mechanics">
       <div className="assigned-mechanics-label">Assigned mechanics</div>
       <div className="assigned-mechanics-chips">
-        {assigned.length === 0 && <span style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>None yet</span>}
+        {assigned.length === 0 && external.length === 0 && (
+          <span style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>None yet</span>
+        )}
         {assigned.map((m) => (
           <span key={m.id} className="assigned-mechanic-chip">
             {m.display_name || m.username}
@@ -461,9 +485,25 @@ function AssignedMechanicsEditor({ job, onSaved }) {
             )}
           </span>
         ))}
+        {external.map((m) => (
+          <span key={`ext-${m.id}`} className="assigned-mechanic-chip assigned-mechanic-external">
+            {m.name}
+            <span className="external-tag">External</span>
+            {editable && (
+              <button
+                type="button"
+                aria-label={`Remove ${m.name}`}
+                disabled={busy}
+                onClick={() => run(() => api.jobs.removeExternalMechanic(job.id, m.id))}
+              >
+                ×
+              </button>
+            )}
+          </span>
+        ))}
       </div>
-      {editable && available.length > 0 && (
-        <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.4rem' }}>
+      {editable && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.4rem' }}>
           <select value={adding} onChange={(e) => setAdding(e.target.value)} disabled={busy} aria-label="Mechanic to assign">
             <option value="">— Add mechanic —</option>
             {available.map((m) => (
@@ -471,22 +511,43 @@ function AssignedMechanicsEditor({ job, onSaved }) {
                 {m.display_name || m.username}
               </option>
             ))}
+            <option value="external">External mechanic…</option>
           </select>
+          {adding === 'external' && (
+            <input
+              type="text"
+              value={externalName}
+              onChange={(e) => setExternalName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  addExternal();
+                }
+              }}
+              placeholder="External mechanic's name"
+              maxLength={80}
+              disabled={busy}
+              autoFocus
+              aria-label="External mechanic's name"
+              style={{ flex: '1 1 180px', minWidth: 0 }}
+            />
+          )}
           <button
             type="button"
             className="btn"
-            disabled={!adding || busy}
+            disabled={!adding || busy || (adding === 'external' && !externalName.trim())}
             onClick={async () => {
+              if (adding === 'external') return addExternal();
               await save([...assigned.map((a) => a.id), Number(adding)]);
               setAdding('');
             }}
           >
-            Assign
+            {adding === 'external' ? 'Add' : 'Assign'}
           </button>
         </div>
       )}
       <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '0.3rem' }}>
-        Mechanics can log hours on this job only while it's In progress.
+        Mechanics can log hours on this job only while it's In progress. External mechanics are recorded by name only (no login).
       </div>
     </div>
   );
@@ -1935,7 +1996,14 @@ export default function JobDetail() {
             {job.order_number && (
               <p><strong>Order no:</strong> {job.order_number}</p>
             )}
-            <AssignedMechanicsEditor job={job} onSaved={(full) => setJob((j) => (j ? { ...j, assigned_mechanics: full.assigned_mechanics } : j))} />
+            <AssignedMechanicsEditor
+              job={job}
+              onSaved={(full) =>
+                setJob((j) =>
+                  j ? { ...j, assigned_mechanics: full.assigned_mechanics, external_mechanics: full.external_mechanics } : j,
+                )
+              }
+            />
             <div
               style={{
                 marginTop: '0.75rem',

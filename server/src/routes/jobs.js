@@ -187,10 +187,14 @@ function fullJob(jobId) {
        WHERE jm.job_id = ? ORDER BY au.display_name, au.username`,
     )
     .all(jobId);
+  const external_mechanics = db
+    .prepare('SELECT id, name, created_at FROM job_external_mechanics WHERE job_id = ? ORDER BY id')
+    .all(jobId);
   let out = {
     ...job,
     tasks,
     assigned_mechanics,
+    external_mechanics,
     test_drives,
     time_logs,
     average_labour_cost_per_hour,
@@ -365,6 +369,40 @@ jobsRouter.get('/for-time-log', requireAdminAuth, (req, res) => {
     )
     .all(...(isM ? [req.admin.id] : []), q, like, like, like, like, like, like);
   res.json(isM ? rows.map(stripJobForMechanic) : rows);
+});
+
+/** Add an external (outside) mechanic by name. Body: { name } */
+jobsRouter.post('/:id/external-mechanics', requireAdminAuth, (req, res) => {
+  if (!assertNotMechanic(req, res)) return;
+  const job = db.prepare('SELECT id, status FROM jobs WHERE id = ?').get(req.params.id);
+  if (!job) return res.status(404).json({ error: 'Job not found' });
+  if (['completed', 'cancelled'].includes(String(job.status))) {
+    return res.status(400).json({ error: 'This job is closed, so mechanics can no longer be changed' });
+  }
+  const name = String(req.body?.name || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!name) return res.status(400).json({ error: "Enter the external mechanic's name" });
+  const dup = db
+    .prepare('SELECT 1 FROM job_external_mechanics WHERE job_id = ? AND LOWER(name) = LOWER(?)')
+    .get(job.id, name);
+  if (dup) return res.status(400).json({ error: `${name} is already on this job` });
+  db.prepare('INSERT INTO job_external_mechanics (job_id, name, added_by_admin_user_id) VALUES (?, ?, ?)').run(
+    job.id,
+    name,
+    req.admin.id,
+  );
+  res.status(201).json(fullJob(job.id));
+});
+
+jobsRouter.delete('/:id/external-mechanics/:extId', requireAdminAuth, (req, res) => {
+  if (!assertNotMechanic(req, res)) return;
+  const job = db.prepare('SELECT id, status FROM jobs WHERE id = ?').get(req.params.id);
+  if (!job) return res.status(404).json({ error: 'Job not found' });
+  if (['completed', 'cancelled'].includes(String(job.status))) {
+    return res.status(400).json({ error: 'This job is closed, so mechanics can no longer be changed' });
+  }
+  const r = db.prepare('DELETE FROM job_external_mechanics WHERE id = ? AND job_id = ?').run(req.params.extId, job.id);
+  if (!r.changes) return res.status(404).json({ error: 'Not found' });
+  res.json(fullJob(job.id));
 });
 
 /** Supervisors set which mechanics are assigned to a job. Body: { admin_user_ids: [..] } */
