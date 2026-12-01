@@ -7,6 +7,8 @@ import { collectRepeatJobIdsUnderRoot, loadInvoiceItemsByInvoiceIds } from './re
 
 export const vehiclesRouter = Router();
 
+vehiclesRouter.use(requireAdminAuth);
+
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 /**

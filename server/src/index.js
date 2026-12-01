@@ -16,6 +16,7 @@ import { adminRouter } from './routes/admin.js';
 import { publicLpoVerifyRouter } from './routes/publicLpoVerify.js';
 import { iclockRouter } from './routes/iclock.js';
 import { attendanceRouter } from './routes/attendance.js';
+import { fleetRouter } from './routes/fleet.js';
 import { applyAutoClockOuts } from './services/attendanceService.js';
 import { config } from './config.js';
 
@@ -34,6 +35,7 @@ app.use(express.json());
 
 app.use('/api/customers', customersRouter);
 app.use('/api/vehicles', vehiclesRouter);
+app.use('/api/fleet', fleetRouter);
 app.use('/api/jobs', jobAttachmentsRouter);
 app.use('/api/jobs', jobsRouter);
 app.use('/api/invoices', invoicesRouter);
