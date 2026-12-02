@@ -1206,3 +1206,7 @@ tr.lp-row:hover > td { background: #fafaf8; }
 .att-actions { display: flex; gap: 0.75rem; margin-top: auto; }
 .att-link { background: none; border: 0; padding: 0; color: var(--accent, #2563eb); cursor: pointer; font-size: 0.82rem; }
 .att-remove { color: #c8102e; }
+.inv-list-desc { max-width: 18rem; font-size: 0.9rem; }
+.inv-list-desc-text { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.assigned-mechanic-external { border-style: dashed; }
+.external-tag { font-size: 0.68rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; padding: 0 0.35rem; border-radius: 4px; background: #fff3d6; color: #8a5a00; }

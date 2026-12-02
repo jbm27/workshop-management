@@ -14,7 +14,9 @@ import {
   QUOTE_SEQUENCE_BASELINE,
   normalizeDocumentNumber,
   isJobNumberTaken,
+  isInvoiceNumberTaken,
   bumpSequenceFromJobNumber,
+  invoiceNumberForJobOrNext,
 } from '../sequences.js';
 import {
   checkJobIntakeHandover,
@@ -49,7 +51,9 @@ function assertNotMechanic(req, res) {
 
 function nextJobNumber() {
   const row = db.prepare('SELECT value FROM sequences WHERE name = ?').get('job_number');
-  const next = (row?.value ?? JOB_INVOICE_SEQUENCE_BASELINE) + 1;
+  let next = (row?.value ?? JOB_INVOICE_SEQUENCE_BASELINE) + 1;
+  // Skip numbers already used by a job or by an invoice, so the job's invoice can be INV-{same number}.
+  while (isJobNumberTaken(`J${next}`) || isInvoiceNumberTaken(`INV-${next}`)) next += 1;
   db.prepare('UPDATE sequences SET value = ? WHERE name = ?').run(next, 'job_number');
   return `J${next}`;
 }
@@ -183,10 +187,14 @@ function fullJob(jobId) {
        WHERE jm.job_id = ? ORDER BY au.display_name, au.username`,
     )
     .all(jobId);
+  const external_mechanics = db
+    .prepare('SELECT id, name, created_at FROM job_external_mechanics WHERE job_id = ? ORDER BY id')
+    .all(jobId);
   let out = {
     ...job,
     tasks,
     assigned_mechanics,
+    external_mechanics,
     test_drives,
     time_logs,
     average_labour_cost_per_hour,
@@ -361,6 +369,40 @@ jobsRouter.get('/for-time-log', requireAdminAuth, (req, res) => {
     )
     .all(...(isM ? [req.admin.id] : []), q, like, like, like, like, like, like);
   res.json(isM ? rows.map(stripJobForMechanic) : rows);
+});
+
+/** Add an external (outside) mechanic by name. Body: { name } */
+jobsRouter.post('/:id/external-mechanics', requireAdminAuth, (req, res) => {
+  if (!assertNotMechanic(req, res)) return;
+  const job = db.prepare('SELECT id, status FROM jobs WHERE id = ?').get(req.params.id);
+  if (!job) return res.status(404).json({ error: 'Job not found' });
+  if (['completed', 'cancelled'].includes(String(job.status))) {
+    return res.status(400).json({ error: 'This job is closed, so mechanics can no longer be changed' });
+  }
+  const name = String(req.body?.name || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!name) return res.status(400).json({ error: "Enter the external mechanic's name" });
+  const dup = db
+    .prepare('SELECT 1 FROM job_external_mechanics WHERE job_id = ? AND LOWER(name) = LOWER(?)')
+    .get(job.id, name);
+  if (dup) return res.status(400).json({ error: `${name} is already on this job` });
+  db.prepare('INSERT INTO job_external_mechanics (job_id, name, added_by_admin_user_id) VALUES (?, ?, ?)').run(
+    job.id,
+    name,
+    req.admin.id,
+  );
+  res.status(201).json(fullJob(job.id));
+});
+
+jobsRouter.delete('/:id/external-mechanics/:extId', requireAdminAuth, (req, res) => {
+  if (!assertNotMechanic(req, res)) return;
+  const job = db.prepare('SELECT id, status FROM jobs WHERE id = ?').get(req.params.id);
+  if (!job) return res.status(404).json({ error: 'Job not found' });
+  if (['completed', 'cancelled'].includes(String(job.status))) {
+    return res.status(400).json({ error: 'This job is closed, so mechanics can no longer be changed' });
+  }
+  const r = db.prepare('DELETE FROM job_external_mechanics WHERE id = ? AND job_id = ?').run(req.params.extId, job.id);
+  if (!r.changes) return res.status(404).json({ error: 'Not found' });
+  res.json(fullJob(job.id));
 });
 
 /** Supervisors set which mechanics are assigned to a job. Body: { admin_user_ids: [..] } */
@@ -1249,20 +1291,13 @@ function nextQuoteNumber() {
   return `QUO-${next}`;
 }
 
-function nextInvoiceNumber() {
-  const row = db.prepare('SELECT value FROM sequences WHERE name = ?').get('invoice_number');
-  const next = (row?.value ?? JOB_INVOICE_SEQUENCE_BASELINE) + 1;
-  db.prepare('UPDATE sequences SET value = ? WHERE name = ?').run(next, 'invoice_number');
-  return `INV-${next}`;
-}
-
 /** Internal zero-revenue invoice so LPO/IPR and labour cost sync can attach to repeat jobs. */
 function ensureRepeatJobCostInvoice(jobId, customerId, vehicleId) {
   const jid = Number(jobId);
   if (!Number.isFinite(jid) || jid <= 0) return;
   const existing = db.prepare(`SELECT id FROM invoices WHERE job_id = ? AND type = 'invoice'`).get(jid);
   if (existing) return;
-  const invoice_number = nextInvoiceNumber();
+  const invoice_number = invoiceNumberForJobOrNext(jid);
   const taxRate = 0.16;
   const result = db
     .prepare(
@@ -1346,7 +1381,7 @@ jobsRouter.post('/:id/invoice', requireAdminAuth, (req, res) => {
   }
   const existing = db.prepare('SELECT id FROM invoices WHERE job_id = ? AND type = ?').get(req.params.id, 'invoice');
   if (existing) return res.status(400).json({ error: 'This job already has an invoice' });
-  const invoice_number = nextInvoiceNumber();
+  const invoice_number = invoiceNumberForJobOrNext(req.params.id);
   const taxRate = 0.16;
   const result = db.prepare(`
     INSERT INTO invoices (invoice_number, job_id, customer_id, vehicle_id, type, tax_rate)

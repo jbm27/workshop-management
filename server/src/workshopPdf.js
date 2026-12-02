@@ -140,7 +140,7 @@ export function drawWorkshopDocumentHeader(
     let leftY = detailsTop;
     doc.fontSize(10).font('Helvetica-Bold').text('PREPARED FOR:', margin, leftY);
     leftY = doc.y + 4;
-    doc.fontSize(11).font('Helvetica-Bold').text(inv.customer_name || '—', margin, leftY);
+    doc.fontSize(11).font('Helvetica-Bold').text(inv.customer_name || '—', margin, leftY, { width: colWidth });
     leftY = doc.y + 6;
     doc.fontSize(9).font('Helvetica');
     if (inv.customer_address) {

@@ -152,6 +152,8 @@ export const api = {
     deleteTimeLog: (jobId, logId) => api.delete(`/jobs/${jobId}/time-logs/${logId}`),
     deleteIdleTimeLog: (logId) => api.delete(`/jobs/time-logs/idle/${logId}`),
     forTimeLog: (q) => api.get('/jobs/for-time-log' + (q ? `?q=${encodeURIComponent(q)}` : '')),
+    addExternalMechanic: (jobId, name) => api.post(`/jobs/${jobId}/external-mechanics`, { name }),
+    removeExternalMechanic: (jobId, extId) => api.delete(`/jobs/${jobId}/external-mechanics/${extId}`),
     setMechanics: (jobId, admin_user_ids) => api.put(`/jobs/${jobId}/mechanics`, { admin_user_ids }),
     myTimeLogs: (date) => api.get('/jobs/time-logs/mine' + (date ? `?date=${encodeURIComponent(date)}` : '')),
     attachments: (jobId) => api.get(`/jobs/${jobId}/attachments`),
