@@ -6,6 +6,8 @@ import { attachInvoiceLineProgress } from '../invoiceLineProgress.js';
 import { moveApprovedQuoteLinesToInvoice } from '../quoteToInvoice.js';
 import { config } from '../config.js';
 import { sendInvoicePdf } from './invoices.js';
+import crypto from 'crypto';
+import { hashPassword, verifyPassword } from '../auth.js';
 
 /** How customers can pay (shown in the portal next to an invoice balance). */
 function paymentDetails() {
@@ -97,6 +99,93 @@ function jobWorkSummary(jobId) {
 }
 
 export const customerPortalRouter = Router();
+
+/* ---------- Portal PIN ----------
+ * The first time a customer opens their link they choose a PIN (4 digits, or 6 if they prefer).
+ * After that the link only works with the PIN. A correct PIN gives a session (12 hours, or 90 days
+ * with "keep me logged in"), sent back in the X-Portal-Session header (or ?s= on PDF links).
+ * There's no limit on tries; each wrong PIN just waits a moment before answering.
+ */
+const SESSION_SHORT_H = 12;
+const SESSION_LONG_DAYS = 90;
+
+function pinOk(pin) {
+  return /^(\d{4}|\d{6})$/.test(String(pin || ''));
+}
+
+function newPortalSession(customerId, remember) {
+  const token = crypto.randomBytes(32).toString('hex');
+  const ms = remember ? SESSION_LONG_DAYS * 86400000 : SESSION_SHORT_H * 3600000;
+  const expires = new Date(Date.now() + ms).toISOString().replace('T', ' ').slice(0, 19);
+  db.prepare('INSERT INTO portal_sessions (token, customer_id, expires_at) VALUES (?, ?, ?)').run(token, customerId, expires);
+  db.prepare("UPDATE customers SET portal_last_login_at = datetime('now') WHERE id = ?").run(customerId);
+  db.prepare("DELETE FROM portal_sessions WHERE expires_at < datetime('now')").run();
+  return { session: token, expires_at: expires };
+}
+
+function sessionValidFor(customer, sessionToken) {
+  if (!sessionToken) return false;
+  const row = db
+    .prepare("SELECT 1 FROM portal_sessions WHERE token = ? AND customer_id = ? AND expires_at > datetime('now')")
+    .get(String(sessionToken), customer.id);
+  return !!row;
+}
+
+/** Who this link is for and whether a PIN has been set (no private details). */
+customerPortalRouter.get('/:token/auth-status', (req, res) => {
+  const c = findCustomerByToken(req.params.token);
+  if (!c) return res.status(404).json({ error: 'Customer not found' });
+  res.json({
+    name: c.company_name || c.name,
+    pin_set: !!c.portal_pin_hash,
+    pin_length: c.portal_pin_length || 4,
+    logged_in: sessionValidFor(c, req.get('X-Portal-Session')),
+  });
+});
+
+/** First visit: the customer chooses their PIN. Body: { pin, remember } */
+customerPortalRouter.post('/:token/pin', (req, res) => {
+  const c = findCustomerByToken(req.params.token);
+  if (!c) return res.status(404).json({ error: 'Customer not found' });
+  if (c.portal_pin_hash) return res.status(409).json({ error: 'A PIN has already been set for this link. Log in with it instead.' });
+  const pin = String(req.body?.pin || '');
+  if (!pinOk(pin)) return res.status(400).json({ error: 'Your PIN must be 4 or 6 numbers.' });
+  const { salt, hash } = hashPassword(pin);
+  db.prepare(
+    "UPDATE customers SET portal_pin_hash = ?, portal_pin_salt = ?, portal_pin_length = ?, portal_pin_set_at = datetime('now') WHERE id = ?",
+  ).run(hash, salt, pin.length, c.id);
+  res.json(newPortalSession(c.id, !!req.body?.remember));
+});
+
+/** Return visit: check the PIN. Body: { pin, remember } */
+customerPortalRouter.post('/:token/login', (req, res) => {
+  const c = findCustomerByToken(req.params.token);
+  if (!c) return res.status(404).json({ error: 'Customer not found' });
+  if (!c.portal_pin_hash) return res.status(409).json({ error: 'No PIN set yet', code: 'pin_not_set' });
+  const pin = String(req.body?.pin || '');
+  if (pinOk(pin) && verifyPassword(pin, c.portal_pin_salt, c.portal_pin_hash)) {
+    return res.json(newPortalSession(c.id, !!req.body?.remember));
+  }
+  // Unlimited tries, but each wrong one waits a moment (slows automated guessing).
+  setTimeout(() => res.status(401).json({ error: "That PIN isn't right. Please try again." }), 800);
+});
+
+customerPortalRouter.post('/:token/logout', (req, res) => {
+  const s = req.get('X-Portal-Session');
+  if (s) db.prepare('DELETE FROM portal_sessions WHERE token = ?').run(String(s));
+  res.json({ ok: true });
+});
+
+/** Everything else in the portal needs a valid session for this link's customer. */
+customerPortalRouter.use('/:token', (req, res, next) => {
+  const c = findCustomerByToken(req.params.token);
+  if (!c) return res.status(404).json({ error: 'Customer not found' });
+  const s = req.get('X-Portal-Session') || req.query.s;
+  if (!sessionValidFor(c, s)) {
+    return res.status(401).json({ error: 'Please enter your PIN', code: c.portal_pin_hash ? 'portal_login_required' : 'pin_not_set' });
+  }
+  next();
+});
 
 function findCustomerByToken(token) {
   if (!token) return null;

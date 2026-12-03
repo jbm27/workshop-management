@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { Routes, Route, useParams, Link } from 'react-router-dom';
 import { api } from '../api';
+import PortalPinGate from '../components/PortalPinGate';
 import { testDriveComputedRows, handoverComputed, formatKmDelta } from '../utils/jobMileageFuel';
 import { enrichItemsWithSectionTotals, isHeaderLine } from '../utils/invoiceLineSections';
 import { partCanBeFitted, partFlagOn, visiblePartRows } from '../utils/portalJobProgress';
@@ -486,13 +487,16 @@ function isTaskCompleted(t) {
 }
 
 export default function CustomerPortal() {
+  const { token } = useParams();
   return (
-    <Routes>
-      <Route index element={<PortalJobsList />} />
-      <Route path="document/:invoiceId" element={<PortalStandaloneDocument />} />
-      <Route path="job/:jobId" element={<PortalJobDetail />} />
-      <Route path="vehicle/:vehicleId" element={<PortalVehicle />} />
-    </Routes>
+    <PortalPinGate token={token}>
+      <Routes>
+        <Route index element={<PortalJobsList />} />
+        <Route path="document/:invoiceId" element={<PortalStandaloneDocument />} />
+        <Route path="job/:jobId" element={<PortalJobDetail />} />
+        <Route path="vehicle/:vehicleId" element={<PortalVehicle />} />
+      </Routes>
+    </PortalPinGate>
   );
 }
 
