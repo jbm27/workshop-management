@@ -52,11 +52,7 @@ export function attachInvoiceLineProgress(invoiceId, items, { includeWho = false
     : [];
   const quoteById = new Map(quoteLines.map((q) => [q.id, q]));
   const approvedQuoteByDesc = new Map();
-  const anyQuoteByDesc = new Map();
-  for (const q of quoteLines) {
-    if (Number(q.approved) === 1) approvedQuoteByDesc.set(norm(q.description), q);
-    if (!anyQuoteByDesc.has(norm(q.description))) anyQuoteByDesc.set(norm(q.description), q);
-  }
+  for (const q of quoteLines) if (Number(q.approved) === 1) approvedQuoteByDesc.set(norm(q.description), q);
 
   // LPO / IPR parts attached to invoice lines
   const lpoParts = db
@@ -96,12 +92,8 @@ export function attachInvoiceLineProgress(invoiceId, items, { includeWho = false
     const lpoOnly = parts.filter((p) => p.source === 'lpo');
 
     const linkedQuote = item.quote_item_id != null ? quoteById.get(Number(item.quote_item_id)) : null;
-    const quoteMatch =
-      linkedQuote || approvedQuoteByDesc.get(norm(item.description)) || anyQuoteByDesc.get(norm(item.description)) || null;
-    // Added straight onto the invoice by the workshop (small items like brake fluid): no customer
-    // approval is asked for, so this step counts as done. Lines from the quote still need approval.
-    const workshopAdded = item.quote_item_id == null && !quoteMatch;
-    const approvedDone = Number(item.approved) === 1 || Number(quoteMatch?.approved) === 1 || workshopAdded;
+    const quoteMatch = linkedQuote || approvedQuoteByDesc.get(norm(item.description)) || null;
+    const approvedDone = Number(item.approved) === 1 || Number(quoteMatch?.approved) === 1;
 
     const auto = {
       lpo_issued: parts.length > 0,
@@ -117,11 +109,8 @@ export function attachInvoiceLineProgress(invoiceId, items, { includeWho = false
     const stages = {
       approved: {
         done: approvedDone,
-        at: approvedDone
-          ? item.approved_at || quoteMatch?.approved_at || (workshopAdded ? item.created_at || null : null)
-          : null,
+        at: approvedDone ? item.approved_at || quoteMatch?.approved_at || null : null,
         auto: true, // set by the customer on the quote
-        workshop: workshopAdded,
       },
     };
     for (const key of MANUAL_STAGES) {
