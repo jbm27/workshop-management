@@ -460,12 +460,3 @@ CREATE INDEX IF NOT EXISTS idx_bookings_start ON bookings(start_at);
 CREATE INDEX IF NOT EXISTS idx_invoices_job ON invoices(job_id);
 CREATE INDEX IF NOT EXISTS idx_invoices_customer ON invoices(customer_id);
 CREATE INDEX IF NOT EXISTS idx_job_parts_job ON job_parts(job_id);
-
--- Customer portal: sessions after the customer enters their PIN (customers.portal_pin_* hold the PIN)
-CREATE TABLE IF NOT EXISTS portal_sessions (
-  token TEXT PRIMARY KEY,
-  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
-  created_at TEXT DEFAULT (datetime('now')),
-  expires_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_portal_sessions_customer ON portal_sessions(customer_id);

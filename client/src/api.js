@@ -9,33 +9,10 @@ function resolveApiBase() {
 
 const API = resolveApiBase();
 
-/** Customer portal session (after the customer enters their PIN), stored per portal link on this device. */
-const portalSessionKey = (portalToken) => `cf_portal_session_${portalToken}`;
-export function getPortalSession(portalToken) {
-  try {
-    return window.localStorage.getItem(portalSessionKey(portalToken)) || '';
-  } catch {
-    return '';
-  }
-}
-export function setPortalSession(portalToken, session) {
-  try {
-    if (session) window.localStorage.setItem(portalSessionKey(portalToken), session);
-    else window.localStorage.removeItem(portalSessionKey(portalToken));
-  } catch {
-    /* private browsing: session lasts for this page only */
-  }
-}
-
 async function request(path, options = {}) {
   const token = typeof window !== 'undefined' ? window.localStorage.getItem('admin_token') : null;
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
   if (token && !headers.Authorization) headers.Authorization = `Bearer ${token}`;
-  const portalMatch = /^\/customer-portal\/([^/?]+)/.exec(path);
-  if (portalMatch) {
-    const s = getPortalSession(decodeURIComponent(portalMatch[1]));
-    if (s) headers['X-Portal-Session'] = s;
-  }
 
   const res = await fetch(API + path, {
     headers,
@@ -44,14 +21,6 @@ async function request(path, options = {}) {
   if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    if (portalMatch && res.status === 401) {
-      // Portal: session missing or expired -> the portal shows the PIN screen.
-      const err = new Error(data.error || 'Please enter your PIN');
-      err.code = data.code || 'portal_login_required';
-      err.status = 401;
-      window.dispatchEvent(new CustomEvent('cf-portal-auth-required', { detail: { code: err.code } }));
-      throw err;
-    }
     if (res.status === 401) {
       window.localStorage.removeItem('admin_token');
     }
@@ -139,7 +108,6 @@ export const api = {
     update: (id, data) => api.patch(`/customers/${id}`, data),
     delete: (id) => api.delete(`/customers/${id}`),
     portalLink: (id) => api.post(`/customers/${id}/portal-link`, {}),
-    resetPortalPin: (id) => api.post(`/customers/${id}/portal-pin-reset`, {}),
   },
   vehicles: {
     list: (params) => {
@@ -388,12 +356,7 @@ export const api = {
       api.get(`/customer-portal/${encodeURIComponent(token)}/vehicles/${encodeURIComponent(vehicleId)}`),
     /** Direct link to a quote / invoice PDF (opened by the browser, no login needed: the token is the key). */
     documentPdfUrl: (token, invoiceId) =>
-      `${API}/customer-portal/${encodeURIComponent(token)}/documents/${encodeURIComponent(invoiceId)}/pdf?s=${encodeURIComponent(getPortalSession(token))}`,
-    authStatus: (token) => api.get(`/customer-portal/${encodeURIComponent(token)}/auth-status`),
-    setPin: (token, pin, remember, details = {}) =>
-      api.post(`/customer-portal/${encodeURIComponent(token)}/pin`, { pin, remember, ...details }),
-    login: (token, pin, remember) => api.post(`/customer-portal/${encodeURIComponent(token)}/login`, { pin, remember }),
-    logout: (token) => api.post(`/customer-portal/${encodeURIComponent(token)}/logout`, {}),
+      `${API}/customer-portal/${encodeURIComponent(token)}/documents/${encodeURIComponent(invoiceId)}/pdf`,
     approveItem: (token, quoteId, itemId, approved) =>
       api.post(`/customer-portal/${encodeURIComponent(token)}/quotes/${quoteId}/items/${itemId}/approve`, { approved }),
     approveAllQuote: (token, quoteId) =>

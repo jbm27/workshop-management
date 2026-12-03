@@ -198,9 +198,7 @@ function whatsappLink(phone, text) {
   return `https://wa.me/${n}?text=${encodeURIComponent(text)}`;
 }
 
-const PIN_NOTE = 'The first time you open it you will choose a PIN to keep it private.';
-
-function buildBookedInMessage({ customerName, jobNumber, vehicleLabel, dueDate, portalUrl, pinSet }) {
+function buildBookedInMessage({ customerName, jobNumber, vehicleLabel, dueDate, portalUrl }) {
   const name = String(customerName || '').trim() || 'there';
   const lines = [
     `Hi ${name},`,
@@ -213,12 +211,11 @@ function buildBookedInMessage({ customerName, jobNumber, vehicleLabel, dueDate, 
     'You can follow its progress, approve quotes and see your invoice here:',
     String(portalUrl || ''),
   );
-  if (pinSet === false) lines.push('', PIN_NOTE);
   lines.push('', 'Thank you.');
   return lines.join('\n');
 }
 
-function buildReadyMessage({ customerName, jobNumber, vehicleLabel, invoiceNumber, totalFormatted, balanceFormatted, hasBalance, portalUrl, pinSet }) {
+function buildReadyMessage({ customerName, jobNumber, vehicleLabel, invoiceNumber, totalFormatted, balanceFormatted, hasBalance, portalUrl }) {
   const name = String(customerName || '').trim() || 'there';
   const lines = [
     `Hi ${name},`,
@@ -235,7 +232,6 @@ function buildReadyMessage({ customerName, jobNumber, vehicleLabel, invoiceNumbe
       : 'Your invoice and job details are in your portal:',
     String(portalUrl || ''),
   );
-  if (pinSet === false) lines.push('', PIN_NOTE);
   lines.push('', 'We are open Mon–Fri 8am–5pm and Sat 8am–1pm. Thank you.');
   return lines.join('\n');
 }
@@ -1407,7 +1403,6 @@ export default function JobDetail() {
     try {
       const link = await api.customers.portalLink(Number(cid));
       const portalUrl = link.portal_url;
-      const pinSet = link.pin_set;
       const vehicleLabel = [job.make, job.model].filter(Boolean).join(' ') + (job.registration ? ` (${job.registration})` : '');
       let message;
       if (kind === 'quote') {
@@ -1420,7 +1415,6 @@ export default function JobDetail() {
           totalFormatted: formatKes(quoteTotals?.total ?? quote.total),
           portalUrl,
         });
-        if (pinSet === false) message = message.replace(/\n\nThank you\.$/, `\n\n${PIN_NOTE}\n\nThank you.`);
         api.jobs.get(id).then(setJob).catch(() => {});
       } else if (kind === 'ready') {
         const hasBalance = invoiceBalance != null && invoiceBalance > 0;
@@ -1433,7 +1427,6 @@ export default function JobDetail() {
           balanceFormatted: formatKes(invoiceBalance ?? 0),
           hasBalance,
           portalUrl,
-          pinSet,
         });
       } else {
         message = buildBookedInMessage({
@@ -1442,7 +1435,6 @@ export default function JobDetail() {
           vehicleLabel,
           dueDate: job.due_date ? new Date(job.due_date).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }) : null,
           portalUrl,
-          pinSet,
         });
       }
       setSendQuoteModal({ phase: 'ready', kind, message, phone: job.customer_phone || '' });

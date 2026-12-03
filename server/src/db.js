@@ -272,28 +272,6 @@ function migrate(db) {
     if (!custCols.includes('portal_token')) {
       db.run('ALTER TABLE customers ADD COLUMN portal_token TEXT');
     }
-    // Customer portal PIN (set by the customer the first time they open their link)
-    for (const [col, type] of [
-      ['portal_pin_hash', 'TEXT'],
-      ['portal_pin_salt', 'TEXT'],
-      ['portal_pin_length', 'INTEGER'],
-      ['portal_pin_set_at', 'TEXT'],
-      ['portal_last_login_at', 'TEXT'],
-      ['portal_signup_name', 'TEXT'],
-      ['portal_signup_phone', 'TEXT'],
-      ['portal_signup_email', 'TEXT'],
-    ]) {
-      if (!custCols.includes(col)) db.run(`ALTER TABLE customers ADD COLUMN ${col} ${type}`);
-    }
-    db.run(`
-      CREATE TABLE IF NOT EXISTS portal_sessions (
-        token TEXT PRIMARY KEY,
-        customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
-        created_at TEXT DEFAULT (datetime('now')),
-        expires_at TEXT NOT NULL
-      )
-    `);
-    db.run('CREATE INDEX IF NOT EXISTS idx_portal_sessions_customer ON portal_sessions(customer_id)');
     if (!custCols.includes('company_name')) {
       db.run('ALTER TABLE customers ADD COLUMN company_name TEXT');
     }

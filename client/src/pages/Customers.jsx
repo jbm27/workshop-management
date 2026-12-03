@@ -73,7 +73,7 @@ export default function Customers() {
     }
   };
 
-  const [portalModal, setPortalModal] = useState(null); // { customer, portal_url, pin_set, pin_set_at, last_login_at }
+  const [portalModal, setPortalModal] = useState(null); // { customer, portal_url, copied }
   const getPortalLink = async (customer) => {
     try {
       const out = await api.customers.portalLink(customer.id);
@@ -94,19 +94,9 @@ export default function Customers() {
   const whatsappPortalLink = () => {
     const c = portalModal.customer;
     const phone = String(c.phone || '').replace(/\D/g, '').replace(/^0/, '254');
-    const text = `Hello${c.name ? ` ${c.name}` : ''}, here is your Chequered Flag customer portal link to follow your vehicle, quotes and invoices: ${portalModal.portal_url}${portalModal.pin_set ? '' : ' (the first time you open it you will choose a PIN to keep it private)'}`;
+    const text = `Hello${c.name ? ` ${c.name}` : ''}, here is your Chequered Flag customer portal link to follow your vehicle, quotes and invoices: ${portalModal.portal_url}`;
     window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
   };
-  const resetPortalPin = async () => {
-    if (!confirm('Reset this customer\'s portal PIN? They will choose a new one the next time they open their link.')) return;
-    try {
-      await api.customers.resetPortalPin(portalModal.customer.id);
-      setPortalModal((m) => ({ ...m, pin_set: false, pin_set_at: null }));
-    } catch (err) {
-      alert(err.message);
-    }
-  };
-  const fmtWhen = (s) => (s ? new Date(String(s).replace(' ', 'T') + 'Z').toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : null);
 
   return (
     <>
@@ -180,34 +170,9 @@ export default function Customers() {
               <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '560px' }}>
                 <header>Customer portal · {portalModal.customer.company_name || portalModal.customer.name}</header>
                 <div className="body">
-                  <p style={{ margin: '0 0 0.6rem' }}>
-                    {portalModal.pin_set ? (
-                      <span className="portal-pin-pill ok">✓ PIN set</span>
-                    ) : (
-                      <span className="portal-pin-pill none">No PIN yet</span>
-                    )}{' '}
-                    <span style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>
-                      {portalModal.pin_set
-                        ? [
-                            portalModal.pin_set_at && `set ${fmtWhen(portalModal.pin_set_at)}`,
-                            portalModal.last_login_at && `last login ${fmtWhen(portalModal.last_login_at)}`,
-                          ]
-                            .filter(Boolean)
-                            .map((t) => ` · ${t}`)
-                            .join('')
-                        : ' · they\'ll choose one the first time they open the link'}
-                    </span>
-                  </p>
-                  {portalModal.pin_set && portalModal.signup_name && (
-                    <p style={{ margin: '0 0 0.6rem', fontSize: '0.9rem' }}>
-                      Set up by <strong>{portalModal.signup_name}</strong>
-                      {[portalModal.signup_phone, portalModal.signup_email].filter(Boolean).map((t) => ` · ${t}`).join('')}
-                    </p>
-                  )}
                   <input type="text" readOnly value={portalModal.portal_url} onFocus={(e) => e.target.select()} style={{ width: '100%' }} />
                   <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: '0.6rem 0 0' }}>
-                    The link only works with the customer's PIN. If they forget it, reset it and they'll choose a new one next
-                    time they open the link.
+                    Anyone with this link can see this customer's jobs, quotes and invoices, so only send it to them.
                   </p>
                   <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.9rem' }}>
                     <button type="button" className="btn primary" onClick={copyPortalLink}>
@@ -216,11 +181,6 @@ export default function Customers() {
                     <button type="button" className="btn" onClick={whatsappPortalLink} disabled={!portalModal.customer.phone}>
                       Send on WhatsApp
                     </button>
-                    {portalModal.pin_set && (
-                      <button type="button" className="btn danger" onClick={resetPortalPin}>
-                        Reset portal PIN
-                      </button>
-                    )}
                     <button type="button" className="btn" onClick={() => setPortalModal(null)} style={{ marginLeft: 'auto' }}>
                       Close
                     </button>
