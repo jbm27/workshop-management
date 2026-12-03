@@ -384,8 +384,11 @@ export default function InvoiceDetail() {
   const canEditQuoteLines = !jobClosed && (isQuote || inv.type === 'invoice');
   const canJobInvoicePdf =
     inv.type !== 'invoice' || !inv.job_id || canDownloadJobInvoicePdf({ status: inv.job_status });
-  const quoteApprovedCount = isQuote ? items.filter((it) => !isHeaderLine(it) && isQuoteLineApproved(it)).length : 0;
-  const quoteLineCount = isQuote ? items.filter((it) => !isHeaderLine(it)).length : 0;
+  // Labour isn't approved item by item, so it's left out of the approval count.
+  const quoteApprovedCount = isQuote
+    ? items.filter((it) => !isHeaderLine(it) && !isLabourLine(it) && isQuoteLineApproved(it)).length
+    : 0;
+  const quoteLineCount = isQuote ? items.filter((it) => !isHeaderLine(it) && !isLabourLine(it)).length : 0;
   const dueDateDirty = (inv.due_date ? String(inv.due_date).slice(0, 10) : '') !== dueDate;
 
   return (
@@ -867,7 +870,11 @@ export default function InvoiceDetail() {
                       </td>
                       {isQuote && (
                         <td style={{ whiteSpace: 'nowrap' }}>
-                          {isQuoteLineApproved(it) ? (
+                          {isLabourLine(it) ? (
+                          <span style={{ color: 'var(--text-muted)' }} title="Labour is charged for the work done; it isn't approved item by item">
+                            Not needed
+                          </span>
+                        ) : isQuoteLineApproved(it) ? (
                             <span style={{ color: 'var(--success)', fontWeight: 600 }}>Yes</span>
                           ) : (
                             <span style={{ color: 'var(--text-muted)' }}>Pending</span>
@@ -982,7 +989,11 @@ export default function InvoiceDetail() {
                     </td>
                     {isQuote && (
                       <td style={{ whiteSpace: 'nowrap' }}>
-                        {isQuoteLineApproved(it) ? (
+                        {isLabourLine(it) ? (
+                          <span style={{ color: 'var(--text-muted)' }} title="Labour is charged for the work done; it isn't approved item by item">
+                            Not needed
+                          </span>
+                        ) : isQuoteLineApproved(it) ? (
                           <span style={{ color: 'var(--success)', fontWeight: 600 }}>Yes</span>
                         ) : (
                           <span style={{ color: 'var(--text-muted)' }}>Pending</span>

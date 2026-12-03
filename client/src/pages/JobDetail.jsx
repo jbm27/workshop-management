@@ -3052,7 +3052,7 @@ export default function JobDetail() {
                             onTick={(stage, done) => setInvoiceLineProgress(it.id, stage, done)}
                           >
                             <p className="lp-note">
-                              Approved is set by the customer on the quote. LPO issued, Received and Fitted tick
+                              Approved is set by the customer on the quote (items added straight to the invoice don't need approval). LPO issued, Received and Fitted tick
                               themselves from the LPO / IPR below; tick them here only for parts sourced another way.
                             </p>
                           </LineProgressSteps>

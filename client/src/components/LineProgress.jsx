@@ -50,11 +50,14 @@ export function LineProgressSteps({ id, item, canTick, onTick, busy, showWho = f
           const editable = !busy && !!canTick?.(stage.key, info);
           const inputId = `${id}-${stage.key}`;
           const fromRecords = showWho && info.auto && stage.key !== 'approved';
-          const meta = done
-            ? [formatStageDate(info.at), showWho ? info.by : null, fromRecords ? 'from LPO/IPR' : null]
-                .filter(Boolean)
-                .join(' · ') || 'Done'
-            : stage.who;
+          const workshop = stage.key === 'approved' && info.workshop;
+          const meta = workshop
+            ? 'Added by the workshop'
+            : done
+              ? [formatStageDate(info.at), showWho ? info.by : null, fromRecords ? 'from LPO/IPR' : null]
+                  .filter(Boolean)
+                  .join(' · ') || 'Done'
+              : stage.who;
           return (
             <li key={stage.key} className={`lp-step${done ? ' done' : ''}`}>
               <span className="lp-dot" aria-hidden="true">{done ? '✓' : ''}</span>
@@ -66,7 +69,7 @@ export function LineProgressSteps({ id, item, canTick, onTick, busy, showWho = f
                   disabled={!editable}
                   onChange={(e) => onTick?.(stage.key, e.target.checked)}
                 />
-                <span className="lp-label">{stage.label}</span>
+                <span className="lp-label">{workshop ? 'No approval needed' : stage.label}</span>
               </label>
               <span className="lp-meta">{meta}</span>
             </li>
