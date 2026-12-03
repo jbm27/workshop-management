@@ -1277,3 +1277,7 @@ tr.lp-row:hover > td { background: #fafaf8; }
 .portal-pin-pill { display: inline-block; padding: 0.1rem 0.55rem; border-radius: 999px; font-weight: 600; font-size: 0.82rem; }
 .portal-pin-pill.ok { background: #e7f6ec; color: #166534; }
 .portal-pin-pill.none { background: #fff3d6; color: #8a5a00; }
+.cf-portal .pin-about { margin: 0; }
+.cf-portal .pin-field { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 0.7rem; font-size: 0.88rem; color: #404040; }
+.cf-portal .pin-field input { font-size: 16px; padding: 0.7rem 0.8rem; border: 1.5px solid #cfcfcf; border-radius: 10px; background: #fff; }
+.cf-portal .pin-field input:focus { outline: none; border-color: #111; }

@@ -279,6 +279,9 @@ function migrate(db) {
       ['portal_pin_length', 'INTEGER'],
       ['portal_pin_set_at', 'TEXT'],
       ['portal_last_login_at', 'TEXT'],
+      ['portal_signup_name', 'TEXT'],
+      ['portal_signup_phone', 'TEXT'],
+      ['portal_signup_email', 'TEXT'],
     ]) {
       if (!custCols.includes(col)) db.run(`ALTER TABLE customers ADD COLUMN ${col} ${type}`);
     }

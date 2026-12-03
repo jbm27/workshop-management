@@ -390,7 +390,8 @@ export const api = {
     documentPdfUrl: (token, invoiceId) =>
       `${API}/customer-portal/${encodeURIComponent(token)}/documents/${encodeURIComponent(invoiceId)}/pdf?s=${encodeURIComponent(getPortalSession(token))}`,
     authStatus: (token) => api.get(`/customer-portal/${encodeURIComponent(token)}/auth-status`),
-    setPin: (token, pin, remember) => api.post(`/customer-portal/${encodeURIComponent(token)}/pin`, { pin, remember }),
+    setPin: (token, pin, remember, details = {}) =>
+      api.post(`/customer-portal/${encodeURIComponent(token)}/pin`, { pin, remember, ...details }),
     login: (token, pin, remember) => api.post(`/customer-portal/${encodeURIComponent(token)}/login`, { pin, remember }),
     logout: (token) => api.post(`/customer-portal/${encodeURIComponent(token)}/logout`, {}),
     approveItem: (token, quoteId, itemId, approved) =>

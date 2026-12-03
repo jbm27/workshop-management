@@ -198,6 +198,12 @@ export default function Customers() {
                         : ' · they\'ll choose one the first time they open the link'}
                     </span>
                   </p>
+                  {portalModal.pin_set && portalModal.signup_name && (
+                    <p style={{ margin: '0 0 0.6rem', fontSize: '0.9rem' }}>
+                      Set up by <strong>{portalModal.signup_name}</strong>
+                      {[portalModal.signup_phone, portalModal.signup_email].filter(Boolean).map((t) => ` · ${t}`).join('')}
+                    </p>
+                  )}
                   <input type="text" readOnly value={portalModal.portal_url} onFocus={(e) => e.target.select()} style={{ width: '100%' }} />
                   <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: '0.6rem 0 0' }}>
                     The link only works with the customer's PIN. If they forget it, reset it and they'll choose a new one next

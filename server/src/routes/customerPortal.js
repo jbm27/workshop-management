@@ -143,17 +143,31 @@ customerPortalRouter.get('/:token/auth-status', (req, res) => {
   });
 });
 
-/** First visit: the customer chooses their PIN. Body: { pin, remember } */
+/**
+ * First visit: the customer signs up with their name (phone / email optional) and chooses their PIN.
+ * Body: { name, phone?, email?, pin, remember }. Phone / email fill in the customer record only where
+ * it's blank (never overwrite what the office entered).
+ */
 customerPortalRouter.post('/:token/pin', (req, res) => {
   const c = findCustomerByToken(req.params.token);
   if (!c) return res.status(404).json({ error: 'Customer not found' });
   if (c.portal_pin_hash) return res.status(409).json({ error: 'A PIN has already been set for this link. Log in with it instead.' });
+  const name = String(req.body?.name || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (name.length < 2) return res.status(400).json({ error: 'Please enter your name.' });
+  const phone = String(req.body?.phone || '').replace(/[^\d+ ]/g, '').trim().slice(0, 20) || null;
+  if (phone && phone.replace(/\D/g, '').length < 9) return res.status(400).json({ error: 'That phone number looks too short.' });
+  const email = String(req.body?.email || '').trim().slice(0, 120) || null;
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "That email address doesn't look right." });
   const pin = String(req.body?.pin || '');
   if (!pinOk(pin)) return res.status(400).json({ error: 'Your PIN must be 4 or 6 numbers.' });
   const { salt, hash } = hashPassword(pin);
   db.prepare(
-    "UPDATE customers SET portal_pin_hash = ?, portal_pin_salt = ?, portal_pin_length = ?, portal_pin_set_at = datetime('now') WHERE id = ?",
-  ).run(hash, salt, pin.length, c.id);
+    `UPDATE customers SET portal_pin_hash = ?, portal_pin_salt = ?, portal_pin_length = ?, portal_pin_set_at = datetime('now'),
+       portal_signup_name = ?, portal_signup_phone = ?, portal_signup_email = ?,
+       phone = CASE WHEN IFNULL(TRIM(phone), '') = '' THEN ? ELSE phone END,
+       email = CASE WHEN IFNULL(TRIM(email), '') = '' THEN ? ELSE email END
+     WHERE id = ?`,
+  ).run(hash, salt, pin.length, name, phone, email, phone, email, c.id);
   res.json(newPortalSession(c.id, !!req.body?.remember));
 });
 

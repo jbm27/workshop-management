@@ -49,7 +49,8 @@ export default function PortalPinGate({ token, children }) {
   const [loadError, setLoadError] = useState('');
   const [pin, setPin] = useState('');
   const [pin2, setPin2] = useState('');
-  const [step, setStep] = useState(1); // setup: 1 = choose, 2 = confirm
+  const [step, setStep] = useState(0); // setup: 0 = about you, 1 = choose PIN, 2 = confirm
+  const [details, setDetails] = useState({ name: '', phone: '', email: '' });
   const [len, setLen] = useState(4);
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -81,7 +82,7 @@ export default function PortalPinGate({ token, children }) {
     setPortalSession(token, out.session);
     setPin('');
     setPin2('');
-    setStep(1);
+    setStep(0);
     setError('');
     setStatus((s) => ({ ...s, pin_set: true, logged_in: true }));
   };
@@ -112,9 +113,16 @@ export default function PortalPinGate({ token, children }) {
     setBusy(true);
     setError('');
     try {
-      enter(await api.customerPortal.setPin(token, pin, remember));
+      enter(
+        await api.customerPortal.setPin(token, pin, remember, {
+          name: details.name.trim(),
+          phone: details.phone.trim() || undefined,
+          email: details.email.trim() || undefined,
+        }),
+      );
     } catch (e) {
       setError(e.message || 'Could not save your PIN');
+      if (/name|phone|email/i.test(e.message || '')) setStep(0);
     } finally {
       setBusy(false);
     }
@@ -181,7 +189,58 @@ export default function PortalPinGate({ token, children }) {
           Choose a PIN to keep your jobs, quotes, invoices and payments private. You'll use it each time you open this link.
         </p>
         {who}
-        {step === 1 ? (
+        {step === 0 ? (
+          <form
+            className="pin-about"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (details.name.trim().length < 2) return setError('Please enter your name.');
+              setError('');
+              setStep(1);
+            }}
+          >
+            <div className="pin-label">About you</div>
+            <label className="pin-field">
+              <span>Your name *</span>
+              <input
+                type="text"
+                autoComplete="name"
+                value={details.name}
+                onChange={(e) => setDetails((d) => ({ ...d, name: e.target.value }))}
+                placeholder="e.g. Jane Wanjiru"
+                maxLength={80}
+                autoFocus
+              />
+            </label>
+            <label className="pin-field">
+              <span>Phone number (optional)</span>
+              <input
+                type="tel"
+                autoComplete="tel"
+                inputMode="tel"
+                value={details.phone}
+                onChange={(e) => setDetails((d) => ({ ...d, phone: e.target.value }))}
+                placeholder="e.g. 0712 345 678"
+                maxLength={20}
+              />
+            </label>
+            <label className="pin-field">
+              <span>Email (optional)</span>
+              <input
+                type="email"
+                autoComplete="email"
+                value={details.email}
+                onChange={(e) => setDetails((d) => ({ ...d, email: e.target.value }))}
+                placeholder="e.g. jane@example.com"
+                maxLength={120}
+              />
+            </label>
+            {error && <div className="pin-err">{error}</div>}
+            <button type="submit" className="pin-btn" style={{ marginTop: '1rem' }} disabled={details.name.trim().length < 2}>
+              Next: choose your PIN
+            </button>
+          </form>
+        ) : step === 1 ? (
           <>
             <div className="pin-label">Choose a {len}-digit PIN</div>
             <PinBoxes
@@ -235,16 +294,23 @@ export default function PortalPinGate({ token, children }) {
             </button>
           </>
         )}
-        {error && <div className="pin-err">{error}</div>}
-        {keep}
-        <button
-          type="button"
-          className="pin-btn"
-          disabled={busy || (step === 1 ? pin.length !== len : pin2.length !== len)}
-          onClick={() => (step === 1 ? setStep(2) : save(pin2))}
-        >
-          {busy ? 'Saving…' : step === 1 ? 'Next' : 'Save PIN and continue'}
-        </button>
+        {step > 0 && (
+          <>
+            {error && <div className="pin-err">{error}</div>}
+            {keep}
+            <button
+              type="button"
+              className="pin-btn"
+              disabled={busy || (step === 1 ? pin.length !== len : pin2.length !== len)}
+              onClick={() => (step === 1 ? setStep(2) : save(pin2))}
+            >
+              {busy ? 'Saving…' : step === 1 ? 'Next' : 'Save PIN and continue'}
+            </button>
+            <button type="button" className="pin-switch" style={{ margin: '0.75rem auto 0' }} onClick={() => setStep(0)}>
+              ← Back to your details
+            </button>
+          </>
+        )}
         {help}
       </div>
     );

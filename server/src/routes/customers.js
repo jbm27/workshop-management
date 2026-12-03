@@ -106,6 +106,9 @@ customersRouter.post('/:id/portal-link', (req, res) => {
     pin_set: !!row.portal_pin_hash,
     pin_set_at: row.portal_pin_set_at || null,
     last_login_at: row.portal_last_login_at || null,
+    signup_name: row.portal_signup_name || null,
+    signup_phone: row.portal_signup_phone || null,
+    signup_email: row.portal_signup_email || null,
   });
 });
 
