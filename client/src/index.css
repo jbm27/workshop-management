@@ -1281,3 +1281,10 @@ tr.lp-row:hover > td { background: #fafaf8; }
 .cf-portal .pin-field { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 0.7rem; font-size: 0.88rem; color: #404040; }
 .cf-portal .pin-field input { font-size: 16px; padding: 0.7rem 0.8rem; border: 1.5px solid #cfcfcf; border-radius: 10px; background: #fff; }
 .cf-portal .pin-field input:focus { outline: none; border-color: #111; }
+
+/* Job page: message customer on WhatsApp */
+.msg-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: -0.75rem 0 1.25rem; padding: 0.6rem 0.8rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface, #fff); }
+.msg-bar-label { font-size: 0.85rem; color: var(--text-muted); margin-right: 0.25rem; }
+.msg-btn { padding: 0.3rem 0.75rem; font-size: 0.88rem; }
+.msg-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.wa-btn { background: #25d366 !important; border-color: #25d366 !important; color: #fff !important; text-decoration: none; }
