@@ -52,7 +52,7 @@ export default function PartsBoard({ onClose }) {
       <div className="modal pb-modal" onClick={(e) => e.stopPropagation()}>
         <header className="pb-header">
           <div>
-            Mechanics Parts Grid
+            Mechanic Parts Grid
             <div className="pb-sub">
               {today} · In progress cars only
               {data && ` · ${totals.cars} car${totals.cars === 1 ? '' : 's'}, ${totals.parts} part${totals.parts === 1 ? '' : 's'}, ${totals.waiting} waiting`}
