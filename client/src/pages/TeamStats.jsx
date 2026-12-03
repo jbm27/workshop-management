@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAdmin } from '../auth/AdminContext';
 import { api } from '../api';
+import PartsBoard from '../components/PartsBoard';
 
 function kesWhole(n) {
   const x = Math.round(Number(n));
@@ -40,6 +41,7 @@ export default function TeamStats() {
   const [detailModal, setDetailModal] = useState(null); // { type: 'parts'|'hours', member, rows, loading, error }
   const [errorsModal, setErrorsModal] = useState(null); // { member, rows, allTime, loading, error }
   const [logForm, setLogForm] = useState(null); // open "Log error" form state
+  const [partsBoardOpen, setPartsBoardOpen] = useState(false);
 
   useEffect(() => {
     if (!canManage) return;
@@ -317,11 +319,15 @@ export default function TeamStats() {
         </p>
       )}
 
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '0.5rem' }}>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginBottom: '0.5rem' }}>
+        <button type="button" className="btn" onClick={() => setPartsBoardOpen(true)}>
+          Parts by mechanic
+        </button>
         <button type="button" className="btn primary" onClick={() => openLogError(null)}>
           + Log error
         </button>
       </div>
+      {partsBoardOpen && <PartsBoard onClose={() => setPartsBoardOpen(false)} />}
 
       <div className="card">
         <div className="table-wrap">

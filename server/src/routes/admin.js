@@ -486,6 +486,101 @@ adminRouter.delete('/team-stats/errors/:errorId', requireAdminPermission('can_ma
   res.status(204).send();
 });
 
+/**
+ * Morning parts board: for each mechanic, the In progress cars they're on and the parts
+ * (LPO / IPR lines) assigned to them on those cars, with received / fitted state.
+ * A car appears under a mechanic if they're assigned to the job or have a part on it.
+ */
+adminRouter.get('/team-stats/parts-board', requireAdminPermission('can_view_statistics_reports'), (req, res) => {
+  const parts = db
+    .prepare(
+      `
+      SELECT p.* FROM (
+        SELECT 'lpo' AS doc_type, l.ref AS doc_ref, s.name AS supplier_name, ll.id AS line_id,
+          ll.description, ll.quantity, ll.assigned_admin_user_id AS member_id,
+          COALESCE(ll.received_confirmed, 0) AS received, ll.received_confirmed_at AS received_at,
+          COALESCE(ll.fitted_confirmed, 0) AS fitted, ll.fitted_confirmed_at AS fitted_at,
+          COALESCE(l.finalized, 0) AS doc_finalized, ll.created_at AS assigned_at, i.job_id
+        FROM lpo_lines ll
+        JOIN lpos l ON l.id = ll.lpo_id
+        LEFT JOIN suppliers s ON s.id = l.supplier_id
+        JOIN invoices i ON i.id = l.invoice_id
+        WHERE ll.assigned_admin_user_id IS NOT NULL AND COALESCE(l.approved, 0) = 1
+        UNION ALL
+        SELECT 'ipr', ip.ref, 'Stores', il.id, il.description, il.quantity, il.assigned_admin_user_id,
+          COALESCE(il.received_confirmed, 0), il.received_confirmed_at, NULL, NULL,
+          COALESCE(ip.finalized, 0), il.created_at, i.job_id
+        FROM ipr_lines il
+        JOIN iprs ip ON ip.id = il.ipr_id
+        JOIN invoices i ON i.id = ip.invoice_id
+        WHERE il.assigned_admin_user_id IS NOT NULL AND COALESCE(ip.approved, 0) = 1
+      ) p
+      JOIN jobs j ON j.id = p.job_id AND j.status = 'in_progress'
+      ORDER BY p.job_id, p.doc_ref, p.line_id
+    `,
+    )
+    .all();
+  const jobLinks = db
+    .prepare(
+      `SELECT jm.admin_user_id AS member_id, jm.job_id FROM job_mechanics jm
+       JOIN jobs j ON j.id = jm.job_id AND j.status = 'in_progress'`,
+    )
+    .all();
+  const jobIds = [...new Set([...parts.map((p) => p.job_id), ...jobLinks.map((l) => l.job_id)])];
+  const jobsById = new Map();
+  if (jobIds.length) {
+    const ph = jobIds.map(() => '?').join(',');
+    for (const j of db
+      .prepare(
+        `SELECT j.id, j.job_number, j.description, j.due_date, j.created_at, j.is_repeat_job,
+           v.registration, v.make, v.model, COALESCE(c.company_name, c.name) AS customer_name
+         FROM jobs j JOIN vehicles v ON v.id = j.vehicle_id LEFT JOIN customers c ON c.id = j.customer_id
+         WHERE j.id IN (${ph})`,
+      )
+      .all(...jobIds)) {
+      jobsById.set(j.id, j);
+    }
+  }
+  const memberIds = [...new Set([...parts.map((p) => p.member_id), ...jobLinks.map((l) => l.member_id)])];
+  const members = db
+    .prepare(
+      `SELECT id, username, display_name, is_mechanic, active FROM admin_users
+       WHERE (active = 1 AND is_mechanic = 1)${memberIds.length ? ` OR id IN (${memberIds.map(() => '?').join(',')})` : ''}
+       ORDER BY display_name, username`,
+    )
+    .all(...memberIds);
+  const board = members.map((m) => {
+    const cars = new Map();
+    const carFor = (jobId) => {
+      if (!cars.has(jobId)) cars.set(jobId, { ...jobsById.get(jobId), assigned_to_job: false, parts: [] });
+      return cars.get(jobId);
+    };
+    for (const l of jobLinks) if (l.member_id === m.id) carFor(l.job_id).assigned_to_job = true;
+    for (const p of parts) {
+      if (p.member_id !== m.id) continue;
+      const { member_id, job_id, ...rest } = p;
+      carFor(job_id).parts.push(rest);
+    }
+    const list = [...cars.values()].sort((a, b) =>
+      String(a.created_at || '').localeCompare(String(b.created_at || '')),
+    );
+    const allParts = list.flatMap((c) => c.parts);
+    return {
+      id: m.id,
+      name: m.display_name || m.username,
+      is_mechanic: !!m.is_mechanic,
+      cars: list,
+      counts: {
+        cars: list.length,
+        parts: allParts.length,
+        waiting: allParts.filter((p) => !p.received).length,
+        to_fit: allParts.filter((p) => p.received && p.doc_type === 'lpo' && !p.fitted).length,
+      },
+    };
+  });
+  res.json({ generated_at: new Date().toISOString(), mechanics: board });
+});
+
 adminRouter.get('/team-stats', requireAdminPermission('can_view_statistics_reports'), (req, res) => {
   const fromRaw = String(req.query.from || '').trim();
   const toRaw = String(req.query.to || '').trim();

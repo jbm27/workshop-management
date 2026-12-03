@@ -1210,3 +1210,33 @@ tr.lp-row:hover > td { background: #fafaf8; }
 .inv-list-desc-text { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .assigned-mechanic-external { border-style: dashed; }
 .external-tag { font-size: 0.68rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; padding: 0 0.35rem; border-radius: 4px; background: #fff3d6; color: #8a5a00; }
+
+/* Team Stats: Parts by mechanic (morning board) */
+.pb-modal { max-width: min(1200px, 96vw) !important; width: 100%; }
+.pb-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.75rem; flex-wrap: wrap; }
+.pb-sub { font-size: 0.85rem; color: var(--text-muted); font-weight: 400; margin-top: 0.25rem; }
+.pb-actions { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; font-weight: 400; }
+.pb-toggle { display: flex; align-items: center; gap: 0.35rem; font-size: 0.85rem; color: var(--text-muted); }
+.pb-table { border-collapse: collapse; width: 100%; }
+.pb-table td { vertical-align: top; }
+.pb-group { border-top: 3px solid var(--border); }
+.pb-mech { min-width: 9rem; background: var(--bg); }
+.pb-car { min-width: 14rem; border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+.pb-muted { color: var(--text-muted); font-size: 0.82rem; }
+.pb-flag { margin-top: 0.3rem; color: #b45309; font-weight: 600; font-size: 0.82rem; }
+.pb-status { display: inline-block; padding: 0.1rem 0.5rem; border-radius: 999px; font-size: 0.8rem; font-weight: 600; white-space: nowrap; }
+.pb-fitted { background: #e7f6ec; color: #166534; }
+.pb-received { background: #e8f0fe; color: #1d4ed8; }
+.pb-waiting { background: #fdecec; color: #b91c1c; }
+.pb-error { color: #b91c1c; margin-bottom: 0.75rem; }
+.pb-empty { color: var(--text-muted); }
+.pb-note { margin: 0.75rem 0 0; font-size: 0.78rem; color: var(--text-muted); }
+@media print {
+  body * { visibility: hidden; }
+  .pb-overlay, .pb-overlay * { visibility: visible; }
+  .pb-overlay { position: absolute !important; inset: 0 auto auto 0; background: none !important; display: block !important; padding: 0 !important; }
+  .pb-modal { max-height: none !important; overflow: visible !important; box-shadow: none !important; border: 0 !important; max-width: 100% !important; }
+  .pb-modal .body { overflow: visible !important; max-height: none !important; }
+  .pb-actions, .pb-note { display: none !important; }
+  .pb-table tr { break-inside: avoid; }
+}
