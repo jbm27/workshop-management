@@ -321,7 +321,7 @@ export default function TeamStats() {
 
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginBottom: '0.5rem' }}>
         <button type="button" className="btn" onClick={() => setPartsBoardOpen(true)}>
-          Parts by mechanic
+          Mechanics Grid
         </button>
         <button type="button" className="btn primary" onClick={() => openLogError(null)}>
           + Log error
