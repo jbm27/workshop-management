@@ -492,6 +492,25 @@ adminRouter.delete('/team-stats/errors/:errorId', requireAdminPermission('can_ma
  * A car appears under a mechanic if they're assigned to the job or have a part on it.
  */
 adminRouter.get('/team-stats/parts-board', requireAdminPermission('can_view_statistics_reports'), (req, res) => {
+  // Hours logged on this day (the page sends the previous working day in local time).
+  const hoursDate = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.hours_date || '')) ? String(req.query.hours_date) : null;
+  const jobHours = hoursDate
+    ? db
+        .prepare(
+          `SELECT admin_user_id AS member_id, job_id, SUM(hours) AS hours FROM job_time_logs
+           WHERE date(worked_at) = ? GROUP BY admin_user_id, job_id`,
+        )
+        .all(hoursDate)
+    : [];
+  const otherHours = hoursDate
+    ? db
+        .prepare(
+          `SELECT admin_user_id AS member_id, reason, SUM(hours) AS hours FROM mechanic_idle_time_logs
+           WHERE date(worked_at) = ? GROUP BY admin_user_id, reason`,
+        )
+        .all(hoursDate)
+    : [];
+  const ABSENT = ['annual_leave', 'sick_leave', 'compassionate_leave'];
   const parts = db
     .prepare(
       `
@@ -565,7 +584,24 @@ adminRouter.get('/team-stats/parts-board', requireAdminPermission('can_view_stat
       String(a.created_at || '').localeCompare(String(b.created_at || '')),
     );
     const allParts = list.flatMap((c) => c.parts);
+    const r2 = (n) => Math.round(n * 100) / 100;
+    const mine = jobHours.filter((h) => h.member_id === m.id);
+    for (const c of list) {
+      c.hours_on_date = r2(mine.filter((h) => h.job_id === c.id).reduce((t, h) => t + (Number(h.hours) || 0), 0));
+    }
+    const other = otherHours.filter((h) => h.member_id === m.id);
+    const hours = hoursDate
+      ? {
+          date: hoursDate,
+          jobs: r2(mine.reduce((t, h) => t + (Number(h.hours) || 0), 0)),
+          idle: r2(other.filter((h) => !ABSENT.includes(h.reason)).reduce((t, h) => t + (Number(h.hours) || 0), 0)),
+          absent: r2(other.filter((h) => ABSENT.includes(h.reason)).reduce((t, h) => t + (Number(h.hours) || 0), 0)),
+          job_count: new Set(mine.map((h) => h.job_id)).size,
+        }
+      : null;
+    if (hours) hours.total = r2(hours.jobs + hours.idle + hours.absent);
     return {
+      hours,
       id: m.id,
       name: m.display_name || m.username,
       is_mechanic: !!m.is_mechanic,
@@ -578,7 +614,7 @@ adminRouter.get('/team-stats/parts-board', requireAdminPermission('can_view_stat
       },
     };
   });
-  res.json({ generated_at: new Date().toISOString(), mechanics: board });
+  res.json({ generated_at: new Date().toISOString(), hours_date: hoursDate, mechanics: board });
 });
 
 adminRouter.get('/team-stats', requireAdminPermission('can_view_statistics_reports'), (req, res) => {

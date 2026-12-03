@@ -1243,3 +1243,7 @@ tr.lp-row:hover > td { background: #fafaf8; }
 .pb-age { font-size: 0.82rem; margin: 0.15rem 0 0.1rem; }
 .pb-age-mid { color: #b45309; font-weight: 600; }
 .pb-age-long { color: #b91c1c; font-weight: 600; }
+.pb-hours { margin-top: 0.5rem; padding-top: 0.45rem; border-top: 1px dashed var(--border); font-size: 0.85rem; }
+.pb-hours-none { color: #b91c1c; font-weight: 600; }
+.pb-car-hours { font-size: 0.82rem; color: #1d4ed8; margin-bottom: 0.1rem; }
+.pb-date { padding: 0.2rem 0.35rem; font-size: 0.85rem; }
