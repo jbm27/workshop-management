@@ -1240,3 +1240,6 @@ tr.lp-row:hover > td { background: #fafaf8; }
   .pb-actions, .pb-note { display: none !important; }
   .pb-table tr { break-inside: avoid; }
 }
+.pb-age { font-size: 0.82rem; margin: 0.15rem 0 0.1rem; }
+.pb-age-mid { color: #b45309; font-weight: 600; }
+.pb-age-long { color: #b91c1c; font-weight: 600; }

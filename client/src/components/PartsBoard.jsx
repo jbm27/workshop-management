@@ -8,6 +8,23 @@ function fmtDate(s) {
   return Number.isNaN(d.getTime()) ? s : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 }
 
+/** "In workshop 3 days (since 30 Nov)", counted in calendar days from when the job was opened. */
+function TimeInWorkshop({ since }) {
+  if (!since) return null;
+  const start = new Date(String(since).replace(' ', 'T') + (String(since).includes('Z') ? '' : 'Z'));
+  if (Number.isNaN(start.getTime())) return null;
+  const day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.max(0, Math.round((day(new Date()) - day(start)) / 86400000));
+  const label = days === 0 ? 'In workshop since today' : `In workshop ${days} day${days === 1 ? '' : 's'}`;
+  const level = days >= 14 ? 'pb-age-long' : days >= 7 ? 'pb-age-mid' : '';
+  return (
+    <div className={`pb-age ${level}`} title={`Job opened ${start.toLocaleString()}`}>
+      🕒 {label}
+      {days > 0 && <span className="pb-muted"> (since {fmtDate(since)})</span>}
+    </div>
+  );
+}
+
 function PartStatus({ p }) {
   if (p.doc_type === 'lpo' && p.fitted) return <span className="pb-status pb-fitted">✓ Fitted</span>;
   if (p.received) {
@@ -121,6 +138,7 @@ export default function PartsBoard({ onClose }) {
                         const carCell = (
                           <td rowSpan={Math.max(1, c.parts.length)} className="pb-car">
                             <strong>{c.registration || '—'}</strong> {[c.make, c.model].filter(Boolean).join(' ')}
+                            <TimeInWorkshop since={c.created_at} />
                             <div className="pb-muted">
                               <Link to={`/jobs/${c.id}`}>{c.job_number}</Link>
                               {c.description ? ` · ${c.description}` : ''}
