@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { db } from '../db.js';
-import { requireAdminAuth } from '../auth.js';
+import { requireAdminAuth, requireAdminPermission } from '../auth.js';
 import { allocateRepeatJobNumber } from '../repeatJobFamily.js';
 import { REPEAT_REASONS, isValidRepeatReason, repeatReasonLabel } from '../repeatReasons.js';
 import { getAverageLabourCostPerHour } from '../workshopSettings.js';
@@ -187,6 +187,16 @@ function fullJob(jobId) {
        WHERE jm.job_id = ? ORDER BY au.display_name, au.username`,
     )
     .all(jobId);
+  const tips = db
+    .prepare(
+      `SELECT t.id, t.amount, t.mpesa_code, t.message, t.status, t.reject_reason, t.created_at, t.reviewed_at,
+         COALESCE(au.display_name, au.username) AS reviewed_by,
+         (SELECT GROUP_CONCAT(COALESCE(m.display_name, m.username) || ': ' || CAST(a.amount AS INTEGER), ', ')
+            FROM job_tip_allocations a JOIN admin_users m ON m.id = a.admin_user_id WHERE a.tip_id = t.id) AS split
+       FROM job_tips t LEFT JOIN admin_users au ON au.id = t.reviewed_by_admin_user_id
+       WHERE t.job_id = ? ORDER BY t.id DESC`,
+    )
+    .all(jobId);
   const external_mechanics = db
     .prepare('SELECT id, name, created_at FROM job_external_mechanics WHERE job_id = ? ORDER BY id')
     .all(jobId);
@@ -195,6 +205,7 @@ function fullJob(jobId) {
     tasks,
     assigned_mechanics,
     external_mechanics,
+    tips,
     test_drives,
     time_logs,
     average_labour_cost_per_hour,
@@ -369,6 +380,44 @@ jobsRouter.get('/for-time-log', requireAdminAuth, (req, res) => {
     )
     .all(...(isM ? [req.admin.id] : []), q, like, like, like, like, like, like);
   res.json(isM ? rows.map(stripJobForMechanic) : rows);
+});
+
+/**
+ * Confirm a customer's tip after checking the M-Pesa code on the statement. It's split equally between the
+ * mechanics assigned to the job right now (any shillings left over go to the first). Body: { amount? }
+ */
+jobsRouter.post('/:id/tips/:tipId/confirm', requireAdminPermission('can_record_invoice_payments'), (req, res) => {
+  const tip = db.prepare('SELECT * FROM job_tips WHERE id = ? AND job_id = ?').get(req.params.tipId, req.params.id);
+  if (!tip) return res.status(404).json({ error: 'Tip not found' });
+  if (tip.status !== 'pending') return res.status(400).json({ error: `This tip was already ${tip.status}` });
+  const mechanics = db
+    .prepare(
+      `SELECT au.id FROM job_mechanics jm JOIN admin_users au ON au.id = jm.admin_user_id
+       WHERE jm.job_id = ? ORDER BY au.display_name, au.id`,
+    )
+    .all(tip.job_id);
+  if (!mechanics.length) return res.status(400).json({ error: 'Assign the mechanics who worked on this job first, so the tip can go to them.' });
+  const amount = Math.round(req.body?.amount != null && req.body.amount !== '' ? Number(req.body.amount) : Number(tip.amount));
+  if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'Enter the amount received' });
+  const share = Math.floor(amount / mechanics.length);
+  const leftover = amount - share * mechanics.length;
+  const ins = db.prepare('INSERT INTO job_tip_allocations (tip_id, admin_user_id, amount) VALUES (?, ?, ?)');
+  mechanics.forEach((m, i) => ins.run(tip.id, m.id, share + (i === 0 ? leftover : 0)));
+  db.prepare(
+    "UPDATE job_tips SET status = 'confirmed', amount = ?, reviewed_by_admin_user_id = ?, reviewed_at = datetime('now') WHERE id = ?",
+  ).run(amount, req.admin?.id ?? null, tip.id);
+  res.json(fullJob(tip.job_id));
+});
+
+jobsRouter.post('/:id/tips/:tipId/reject', requireAdminPermission('can_record_invoice_payments'), (req, res) => {
+  const tip = db.prepare('SELECT * FROM job_tips WHERE id = ? AND job_id = ?').get(req.params.tipId, req.params.id);
+  if (!tip) return res.status(404).json({ error: 'Tip not found' });
+  if (tip.status !== 'pending') return res.status(400).json({ error: `This tip was already ${tip.status}` });
+  const reason = String(req.body?.reason || '').trim().slice(0, 300) || 'We could not find this payment on our M-Pesa statement.';
+  db.prepare(
+    "UPDATE job_tips SET status = 'rejected', reject_reason = ?, reviewed_by_admin_user_id = ?, reviewed_at = datetime('now') WHERE id = ?",
+  ).run(reason, req.admin?.id ?? null, tip.id);
+  res.json(fullJob(tip.job_id));
 });
 
 /** Add an external (outside) mechanic by name. Body: { name } */

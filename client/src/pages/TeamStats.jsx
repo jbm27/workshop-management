@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAdmin } from '../auth/AdminContext';
 import { api } from '../api';
 import PartsBoard from '../components/PartsBoard';
+import { WeeklyReportModal, LogPositiveModal } from '../components/TeamStatsExtras';
 
 function kesWhole(n) {
   const x = Math.round(Number(n));
@@ -42,6 +43,8 @@ export default function TeamStats() {
   const [errorsModal, setErrorsModal] = useState(null); // { member, rows, allTime, loading, error }
   const [logForm, setLogForm] = useState(null); // open "Log error" form state
   const [partsBoardOpen, setPartsBoardOpen] = useState(false);
+  const [weeklyOpen, setWeeklyOpen] = useState(false);
+  const [positiveFor, setPositiveFor] = useState(null); // null = closed; '' = choose; id = that member
 
   useEffect(() => {
     if (!canManage) return;
@@ -323,11 +326,27 @@ export default function TeamStats() {
         <button type="button" className="btn" onClick={() => setPartsBoardOpen(true)}>
           Mechanic Parts Grid
         </button>
+        <button type="button" className="btn" onClick={() => setWeeklyOpen(true)}>
+          Weekly report
+        </button>
+        <button type="button" className="btn ts-pos-btn" onClick={() => setPositiveFor('')}>
+          + Log positive
+        </button>
         <button type="button" className="btn primary" onClick={() => openLogError(null)}>
           + Log error
         </button>
       </div>
       {partsBoardOpen && <PartsBoard onClose={() => setPartsBoardOpen(false)} />}
+      {weeklyOpen && (
+        <WeeklyReportModal members={userOptions.length ? userOptions : data?.members || []} onClose={() => setWeeklyOpen(false)} />
+      )}
+      {positiveFor !== null && (
+        <LogPositiveModal
+          members={userOptions.length ? userOptions : data?.members || []}
+          initialMemberId={positiveFor}
+          onClose={() => setPositiveFor(null)}
+        />
+      )}
 
       <div className="card">
         <div className="table-wrap">
@@ -345,6 +364,7 @@ export default function TeamStats() {
                 <th>Annual leave</th>
                 <th>Sick leave</th>
                 <th>Compassionate leave</th>
+                <th title="Tips from customers, confirmed in the period (split between the mechanics on the job)">Tips</th>
                 <th title="Mistakes logged against this person in the period. Click the numbers to see them.">
                   Errors
                   <div className="ts-err-sub">minor · major</div>
@@ -355,12 +375,12 @@ export default function TeamStats() {
             <tbody>
               {loading && (
                 <tr>
-                  <td colSpan={13}>Loading…</td>
+                  <td colSpan={14}>Loading…</td>
                 </tr>
               )}
               {!loading && data && data.members.length === 0 && (
                 <tr>
-                  <td colSpan={13} className="empty">
+                  <td colSpan={14} className="empty">
                     No team members match the filters.
                   </td>
                 </tr>
@@ -393,6 +413,7 @@ export default function TeamStats() {
                     <td>
                       {Number(r.absent_hours_compassionate_leave || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}
                     </td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{r.tips_total ? `KES ${Number(r.tips_total).toLocaleString()}` : '—'}</td>
                     <td>
                       <button
                         type="button"

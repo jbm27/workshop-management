@@ -4,6 +4,7 @@ import { denyMechanics, hashPassword, newSessionToken, requireAdminAuth, require
 import { getAverageLabourCostPerHour, setAverageLabourCostPerHour } from '../workshopSettings.js';
 import { syncLabourLinesForJob } from '../jobInvoiceLabour.js';
 import { hoursWorkedByAdminInRange } from '../services/attendanceService.js';
+import { streamWeeklyReportPdf } from '../teamWeeklyReport.js';
 
 export const adminRouter = Router();
 
@@ -479,6 +480,65 @@ adminRouter.post('/team-stats/errors', requireAdminPermission('can_manage_team_m
   res.status(201).json({ id: r.lastInsertRowid });
 });
 
+/** Log a positive (good work / praise) for a team member. Body: { admin_user_id, description, occurred_on, job_number? } */
+adminRouter.post('/team-stats/positives', requireAdminPermission('can_manage_team_members'), (req, res) => {
+  const uid = Number(req.body?.admin_user_id);
+  const description = String(req.body?.description || '').trim().slice(0, 1000);
+  const occurredOn = String(req.body?.occurred_on || '').trim().slice(0, 10);
+  const jobNumber = String(req.body?.job_number || '').trim();
+  if (!Number.isFinite(uid) || !db.prepare('SELECT id FROM admin_users WHERE id = ?').get(uid)) {
+    return res.status(400).json({ error: 'Choose the team member' });
+  }
+  if (!description) return res.status(400).json({ error: 'Describe what they did well' });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(occurredOn)) return res.status(400).json({ error: 'Date is required (YYYY-MM-DD)' });
+  let jobId = null;
+  if (jobNumber) {
+    const job = db.prepare('SELECT id FROM jobs WHERE UPPER(job_number) = UPPER(?)').get(jobNumber);
+    if (!job) return res.status(400).json({ error: `Job ${jobNumber} not found` });
+    jobId = job.id;
+  }
+  const r = db
+    .prepare(
+      'INSERT INTO team_member_positives (admin_user_id, description, job_id, occurred_on, logged_by_admin_user_id) VALUES (?, ?, ?, ?, ?)',
+    )
+    .run(uid, description, jobId, occurredOn, req.admin?.id ?? null);
+  res.status(201).json({ id: r.lastInsertRowid });
+});
+
+adminRouter.get('/team-stats/:id/positives', requireAdminPermission('can_view_statistics_reports'), (req, res) => {
+  const rows = db
+    .prepare(
+      `SELECT p.id, p.description, p.occurred_on, j.job_number, COALESCE(au.display_name, au.username) AS logged_by
+       FROM team_member_positives p LEFT JOIN jobs j ON j.id = p.job_id LEFT JOIN admin_users au ON au.id = p.logged_by_admin_user_id
+       WHERE p.admin_user_id = ? ORDER BY p.occurred_on DESC, p.id DESC LIMIT 50`,
+    )
+    .all(Number(req.params.id));
+  res.json(rows);
+});
+
+adminRouter.delete('/team-stats/positives/:positiveId', requireAdminPermission('can_manage_team_members'), (req, res) => {
+  const r = db.prepare('DELETE FROM team_member_positives WHERE id = ?').run(Number(req.params.positiveId));
+  if (!r.changes) return res.status(404).json({ error: 'Not found' });
+  res.json({ ok: true });
+});
+
+/**
+ * Weekly report PDF: one section per team member (all active mechanics, or ?admin_user_id=).
+ * ?from=YYYY-MM-DD&to=YYYY-MM-DD (normally Monday to Sunday).
+ */
+adminRouter.get('/team-stats/weekly-report', requireAdminPermission('can_view_statistics_reports'), (req, res) => {
+  const from = String(req.query.from || '').trim();
+  const to = String(req.query.to || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to) {
+    return res.status(400).json({ error: 'from and to are required as YYYY-MM-DD' });
+  }
+  const one = Number(req.query.admin_user_id);
+  const ids = Number.isFinite(one) && one > 0
+    ? [one]
+    : db.prepare('SELECT id FROM admin_users WHERE active = 1 AND is_mechanic = 1 ORDER BY display_name, username').all().map((u) => u.id);
+  streamWeeklyReportPdf(res, ids, from, to);
+});
+
 /** Remove an error logged by mistake (managers only). */
 adminRouter.delete('/team-stats/errors/:errorId', requireAdminPermission('can_manage_team_members'), (req, res) => {
   const r = db.prepare('DELETE FROM team_member_errors WHERE id = ?').run(Number(req.params.errorId));
@@ -729,6 +789,16 @@ adminRouter.get('/team-stats', requireAdminPermission('can_view_statistics_repor
     `)
     .all(fromRaw, toRaw);
   const errorsMap = new Map(errorRows.map((r) => [Number(r.admin_user_id), r]));
+  const tipsMap = new Map(
+    db
+      .prepare(
+        `SELECT a.admin_user_id, SUM(a.amount) AS total FROM job_tip_allocations a JOIN job_tips t ON t.id = a.tip_id
+         WHERE t.status = 'confirmed' AND date(t.reviewed_at) >= date(?) AND date(t.reviewed_at) <= date(?)
+         GROUP BY a.admin_user_id`,
+      )
+      .all(fromRaw, toRaw)
+      .map((r) => [Number(r.admin_user_id), Number(r.total) || 0]),
+  );
 
   const members = users.map((u) => {
     const id = Number(u.id);
@@ -767,6 +837,7 @@ adminRouter.get('/team-stats', requireAdminPermission('can_view_statistics_repor
       absent_hours_total: Math.round((lAnnual + lSick + lCompassionate + Number.EPSILON) * 100) / 100,
       errors_minor: Number(errorsMap.get(id)?.minor || 0),
       errors_major: Number(errorsMap.get(id)?.major || 0),
+      tips_total: Math.round(tipsMap.get(id) || 0),
     };
   });
 

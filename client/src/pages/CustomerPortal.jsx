@@ -270,6 +270,162 @@ function PortalPaySection({ token, invoice, details, onSubmitted }) {
   );
 }
 
+/** "Say thank you": the customer can tip the mechanics who worked on their car (M-Pesa, confirmed by the office). */
+function PortalTipSection({ token, job, till, onSent }) {
+  const tipping = job.tipping;
+  const [amount, setAmount] = useState('');
+  const [other, setOther] = useState(false);
+  const [code, setCode] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [sent, setSent] = useState(false);
+  if (!tipping || (!tipping.open && !(tipping.tips || []).length)) return null;
+  const names = tipping.mechanics || [];
+  const who = names.length > 1 ? `${names.slice(0, -1).join(', ')} & ${names[names.length - 1]}` : names[0] || 'our mechanics';
+  const confirmed = (tipping.tips || []).filter((t) => t.status === 'confirmed');
+  const pending = (tipping.tips || []).filter((t) => t.status === 'pending');
+  const rejected = (tipping.tips || []).filter((t) => t.status === 'rejected');
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setErr('');
+    const amt = Number(amount);
+    if (!(amt >= 10)) return setErr('Choose or enter the amount you sent.');
+    const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (clean.length !== 10) return setErr('The M-Pesa confirmation code is 10 letters and numbers, e.g. SKL7ABC123.');
+    setBusy(true);
+    try {
+      await api.customerPortal.sendTip(token, job.id, { amount: amt, mpesa_code: clean, message: message.trim() || undefined });
+      setSent(true);
+      setCode('');
+      setMessage('');
+      setAmount('');
+      setOther(false);
+      await onSent?.();
+    } catch (ex) {
+      setErr(ex.message || 'Could not send');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="card cf-tip">
+      <div className="cf-tip-head">
+        <span className="cf-tip-icon" aria-hidden="true">🙏</span>
+        <div>
+          <h3 className="cf-tip-title">Say thank you to {who}</h3>
+          <p className="cf-tip-lead">
+            Happy with the work? You can leave a tip for the {names.length > 1 ? 'mechanics' : 'mechanic'} who looked after your car.
+            Every shilling goes to {names.length > 1 ? 'them' : names[0] || 'them'}. Even a small tip means a lot.
+          </p>
+        </div>
+      </div>
+      {confirmed.length > 0 && (
+        <div className="cf-tip-thanks">
+          ✓ Thank you! {who} received your tip of{' '}
+          {kes(confirmed.reduce((t, x) => t + Number(x.amount || 0), 0))}.
+        </div>
+      )}
+      {tipping.open && (
+        <form className="cf-tip-form" onSubmit={submit}>
+          <div className="cf-tip-amounts" role="group" aria-label="Tip amount">
+            {[200, 500, 1000].map((a) => (
+              <button
+                key={a}
+                type="button"
+                className={`cf-tip-chip${!other && Number(amount) === a ? ' on' : ''}`}
+                onClick={() => {
+                  setOther(false);
+                  setAmount(String(a));
+                }}
+              >
+                KES {a.toLocaleString()}
+              </button>
+            ))}
+            <button
+              type="button"
+              className={`cf-tip-chip${other ? ' on' : ''}`}
+              onClick={() => {
+                setOther(true);
+                setAmount('');
+              }}
+            >
+              Other
+            </button>
+            {other && (
+              <input
+                type="number"
+                inputMode="numeric"
+                min="10"
+                className="cf-tip-other"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder="Amount (KES)"
+                aria-label="Tip amount in KES"
+                autoFocus
+              />
+            )}
+          </div>
+          <ol className="cf-mpesa-steps">
+            <li>
+              In M-Pesa choose <strong>Lipa na M-Pesa → Buy Goods</strong>, till <strong>{till || '211143'}</strong>
+              {amount ? <>, amount <strong>KES {Number(amount).toLocaleString()}</strong></> : null}.
+            </li>
+            <li>Enter the confirmation code from your SMS below.</li>
+          </ol>
+          <div className="cf-claim-form">
+            <label>
+              <span>M-Pesa confirmation code</span>
+              <input
+                value={code}
+                onChange={(e) => setCode(e.target.value.toUpperCase())}
+                placeholder="e.g. SKL7ABC123"
+                maxLength={14}
+                autoCapitalize="characters"
+                autoComplete="off"
+                spellCheck={false}
+                aria-label="M-Pesa confirmation code for the tip"
+              />
+            </label>
+            <label>
+              <span>Message (optional)</span>
+              <input value={message} onChange={(e) => setMessage(e.target.value)} placeholder="e.g. Thanks for the quick fix!" maxLength={300} />
+            </label>
+            <button type="submit" className="btn primary" disabled={busy}>
+              {busy ? 'Sending…' : 'Send tip'}
+            </button>
+          </div>
+          {err && <div className="cf-claim-err">{err}</div>}
+          {sent && <div className="cf-claim-ok">Thank you! We'll pass it on to {who} as soon as we've confirmed it.</div>}
+        </form>
+      )}
+      {(pending.length > 0 || rejected.length > 0) && (
+        <ul className="cf-claims">
+          {pending.map((t) => (
+            <li key={t.id} className="cf-claim cf-claim-pending">
+              <span className="cf-claim-status">⏳ Tip awaiting confirmation</span>
+              <span>
+                M-Pesa <strong>{t.mpesa_code}</strong> · {kes(t.amount)}
+              </span>
+            </li>
+          ))}
+          {rejected.map((t) => (
+            <li key={t.id} className="cf-claim cf-claim-rejected">
+              <span className="cf-claim-status">✕ Tip not matched</span>
+              <span>
+                M-Pesa <strong>{t.mpesa_code}</strong> · {kes(t.amount)}
+              </span>
+              <span className="cf-muted">{t.reject_reason}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 /** Short meta line for the Payments drop-down header. */
 function paymentsMeta(invoice) {
   if (!invoice) return '';
@@ -1215,6 +1371,8 @@ function PortalJobDetail() {
           <PortalPaySection token={token} invoice={job.invoice} details={payload.payment_details} onSubmitted={reload} />
         </Collapsible>
       )}
+
+      <PortalTipSection token={token} job={job} till={payload.payment_details?.mpesa_till} onSent={reload} />
 
       <PortalMileageReadOnly job={job} />
 

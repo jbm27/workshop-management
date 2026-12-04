@@ -1188,6 +1188,36 @@ export default function JobDetail() {
   };
 
   const [claimBusy, setClaimBusy] = useState(null);
+  const [tipBusy, setTipBusy] = useState(null);
+  const confirmTip = async (tip) => {
+    const names = (job?.assigned_mechanics || []).map((m) => m.display_name || m.username);
+    if (!names.length) return alert('Assign the mechanics who worked on this job first (Job details → Assigned mechanics), so the tip goes to them.');
+    const entered = window.prompt(
+      `Confirm tip ${tip.mpesa_code} after checking it on the M-Pesa statement.\nIt will be split equally between: ${names.join(', ')}.\n\nAmount received (KES):`,
+      String(tip.amount),
+    );
+    if (entered == null) return;
+    setTipBusy(tip.id);
+    try {
+      setJob(await api.jobs.confirmTip(job.id, tip.id, Number(entered)));
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setTipBusy(null);
+    }
+  };
+  const rejectTip = async (tip) => {
+    const reason = window.prompt(`Reject tip ${tip.mpesa_code}? The customer will see this reason:`, 'We could not find this payment on our M-Pesa statement.');
+    if (reason == null) return;
+    setTipBusy(tip.id);
+    try {
+      setJob(await api.jobs.rejectTip(job.id, tip.id, reason));
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setTipBusy(null);
+    }
+  };
   const confirmPortalClaim = async (claim) => {
     if (!invoice?.id || !canRecordInvoicePayments) return;
     const entered = window.prompt(
@@ -3113,6 +3143,39 @@ export default function JobDetail() {
                   <div style={{ fontSize: '1.05rem', fontWeight: 600 }}>{formatKes(invoiceBalance)}</div>
                 </div>
               </div>
+
+              {(job.tips || []).length > 0 && (
+                <div className="portal-claims job-tips">
+                  <div className="portal-claims-title">
+                    Tips from the customer for the mechanics (not part of the invoice)
+                  </div>
+                  {job.tips.map((t) => (
+                    <div key={t.id} className="portal-claim-row">
+                      <strong className="portal-claim-code">{t.mpesa_code}</strong>
+                      <span>{formatKes(t.amount)}</span>
+                      {t.message ? <span style={{ fontStyle: 'italic' }}>"{t.message}"</span> : null}
+                      {t.status === 'pending' ? (
+                        canRecordInvoicePayments ? (
+                          <span className="portal-claim-actions">
+                            <button type="button" className="btn primary" disabled={tipBusy === t.id} onClick={() => confirmTip(t)}>
+                              Confirm tip
+                            </button>
+                            <button type="button" className="btn" disabled={tipBusy === t.id} onClick={() => rejectTip(t)}>
+                              Reject
+                            </button>
+                          </span>
+                        ) : (
+                          <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Awaiting confirmation</span>
+                        )
+                      ) : t.status === 'confirmed' ? (
+                        <span style={{ color: 'var(--success)', fontSize: '0.85rem' }}>✓ Confirmed · {t.split || ''}</span>
+                      ) : (
+                        <span style={{ color: 'var(--danger)', fontSize: '0.85rem' }}>Rejected · {t.reject_reason}</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
 
               {(invoice?.payment_claims || []).some((c) => c.status === 'pending') && (
                 <div className="portal-claims">

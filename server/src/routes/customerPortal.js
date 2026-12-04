@@ -513,7 +513,7 @@ customerPortalRouter.get('/:token/jobs/:jobId', (req, res) => {
       email: customer.email,
       phone: customer.phone,
     },
-    job: portalJobPayload(job, { withTasks: true, withMileage: true }),
+    job: { ...portalJobPayload(job, { withTasks: true, withMileage: true }), tipping: portalTipInfo(job) },
     quote_approval_allowed: jobAllowsQuoteApproval(job.status),
     payment_details: isRepeatJob(job) ? null : paymentDetails(),
   });
@@ -648,6 +648,73 @@ customerPortalRouter.post('/:token/quotes/:quoteId/items/:itemId/approve', (req,
 );
 
 
+/** First names of the mechanics assigned to a job (shown to the customer for tipping). */
+function jobMechanicFirstNames(jobId) {
+  return db
+    .prepare(
+      `SELECT au.id, COALESCE(au.display_name, au.username) AS name FROM job_mechanics jm
+       JOIN admin_users au ON au.id = jm.admin_user_id WHERE jm.job_id = ? ORDER BY au.display_name`,
+    )
+    .all(jobId)
+    .map((m) => String(m.name || '').trim().split(/\s+/)[0])
+    .filter(Boolean);
+}
+
+const TIP_STATUSES = ['vehicle_released', 'completed'];
+
+/** Tipping info for the portal job page: who it goes to, and the customer's own tips on this job. */
+function portalTipInfo(job) {
+  const mechanics = jobMechanicFirstNames(job.id);
+  return {
+    open: TIP_STATUSES.includes(String(job.status)) && mechanics.length > 0,
+    mechanics,
+    tips: db
+      .prepare(
+        'SELECT id, amount, mpesa_code, message, status, reject_reason, created_at FROM job_tips WHERE job_id = ? ORDER BY id DESC',
+      )
+      .all(job.id),
+  };
+}
+
+/**
+ * Customer leaves a tip for the mechanics on a released / completed job: they pay by M-Pesa and enter
+ * the code. The office confirms it (like a payment) and it's split equally between the assigned mechanics.
+ * Body: { amount, mpesa_code, message? }
+ */
+customerPortalRouter.post('/:token/jobs/:jobId/tips', (req, res) => {
+  const customer = findCustomerByToken(req.params.token);
+  if (!customer) return res.status(404).json({ error: 'Customer not found' });
+  const job = db.prepare('SELECT * FROM jobs WHERE id = ? AND customer_id = ?').get(req.params.jobId, customer.id);
+  if (!job) return res.status(404).json({ error: 'Job not found' });
+  if (!TIP_STATUSES.includes(String(job.status))) {
+    return res.status(400).json({ error: 'Tips can be left once your vehicle is ready.' });
+  }
+  if (!jobMechanicFirstNames(job.id).length) return res.status(400).json({ error: 'No mechanic is recorded on this job yet.' });
+  const amount = Math.round(Number(req.body?.amount) || 0);
+  if (amount < 10) return res.status(400).json({ error: 'Enter the amount you sent (at least KES 10).' });
+  if (amount > 100000) return res.status(400).json({ error: 'That amount looks too large. Please check it.' });
+  const code = String(req.body?.mpesa_code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!/^[A-Z0-9]{10}$/.test(code)) {
+    return res.status(400).json({ error: 'Enter the 10-character M-Pesa confirmation code from your SMS (e.g. SKL7ABC123).' });
+  }
+  const dup =
+    db.prepare("SELECT 1 FROM job_tips WHERE mpesa_code = ? AND status != 'rejected' LIMIT 1").get(code) ||
+    db.prepare("SELECT 1 FROM portal_payment_claims WHERE mpesa_code = ? AND status != 'rejected' LIMIT 1").get(code) ||
+    db.prepare("SELECT 1 FROM invoice_payments WHERE UPPER(COALESCE(notes, '')) LIKE ? LIMIT 1").get(`%${code}%`);
+  if (dup) return res.status(400).json({ error: 'This confirmation code has already been used.' });
+  const pending = Number(db.prepare("SELECT COUNT(*) AS n FROM job_tips WHERE job_id = ? AND status = 'pending'").get(job.id)?.n) || 0;
+  if (pending >= 3) return res.status(429).json({ error: "Please wait for us to confirm the tips you've already sent." });
+  const message = String(req.body?.message || '').trim().slice(0, 300) || null;
+  db.prepare('INSERT INTO job_tips (job_id, customer_id, amount, mpesa_code, message) VALUES (?, ?, ?, ?, ?)').run(
+    job.id,
+    customer.id,
+    amount,
+    code,
+    message,
+  );
+  res.status(201).json(portalTipInfo(job));
+});
+
 customerPortalRouter.post('/:token/jobs/:jobId/rating', (req, res) => {
   const customer = findCustomerByToken(req.params.token);
   if (!customer) return res.status(404).json({ error: 'Customer not found' });
@@ -658,7 +725,7 @@ customerPortalRouter.post('/:token/jobs/:jobId/rating', (req, res) => {
   if (!job) return res.status(404).json({ error: 'Job not found' });
 
   const r = Math.max(1, Math.min(5, Number(rating) || 0));
-  db.prepare('UPDATE jobs SET customer_rating = ?, customer_feedback = ?, updated_at = datetime("now") WHERE id = ?')
+  db.prepare('UPDATE jobs SET customer_rating = ?, customer_feedback = ?, customer_rated_at = datetime("now"), updated_at = datetime("now") WHERE id = ?')
     .run(r || null, feedback || null, job.id);
   res.status(204).send();
 });
