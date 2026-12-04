@@ -1276,3 +1276,11 @@ tr.lp-row:hover > td { background: #fafaf8; }
 .cf-portal .cf-tip-chip { padding: 0.45rem 0.85rem; border-radius: 999px; border: 1.5px solid #d4d4d4; background: #fff; font-weight: 600; cursor: pointer; font-size: 0.9rem; }
 .cf-portal .cf-tip-chip.on { border-color: #111; background: #111; color: #fff; }
 .cf-portal .cf-tip-other { width: 9rem; padding: 0.45rem 0.6rem; border: 1.5px solid #d4d4d4; border-radius: 999px; font-size: 16px; }
+.ts-modal-h { margin: 0 0 0.5rem; font-size: 0.95rem; }
+.ts-modal-h-pos { color: #166534; }
+.ts-modal-h-err { color: #b91c1c; }
+.ts-pos-kind { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.05rem 0.4rem; border-radius: 4px; background: #dcfce7; color: #166534; white-space: nowrap; }
+.ts-pos-kind.tip { background: #fef3c7; color: #92400e; }
+.ts-pos-kind.rating { background: #e0f2fe; color: #075985; }
+.ts-pos-cell { min-width: 2rem; padding: 0.15rem 0.5rem; border-radius: 999px; border: 1px solid var(--border); background: var(--surface, #fff); cursor: pointer; font-weight: 600; color: var(--text-muted); }
+.ts-pos-cell.on { background: #dcfce7; border-color: #86efac; color: #166534; }

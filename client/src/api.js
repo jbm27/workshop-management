@@ -85,7 +85,10 @@ export const api = {
       api.get('/admin/team-stats/parts-board' + (hoursDate ? `?hours_date=${encodeURIComponent(hoursDate)}` : '')),
     logTeamError: (body) => api.post('/admin/team-stats/errors', body),
     logTeamPositive: (body) => api.post('/admin/team-stats/positives', body),
-    teamPositives: (adminUserId) => api.get(`/admin/team-stats/${adminUserId}/positives`),
+    teamPositives: (adminUserId, params) => {
+      const qs = params?.from && params?.to ? `?from=${params.from}&to=${params.to}` : '';
+      return api.get(`/admin/team-stats/${adminUserId}/positives${qs}`);
+    },
     deleteTeamPositive: (id) => api.delete(`/admin/team-stats/positives/${id}`),
     /** Weekly report PDF (as a Blob) for { from, to, admin_user_id? }. */
     weeklyReportPdf: async ({ from, to, admin_user_id }) => {

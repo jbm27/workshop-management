@@ -109,13 +109,27 @@ export default function TeamStats() {
     };
   }, [data]);
 
+  // Errors and positives for one person in the selected period (opened from the Errors or Positives column).
   const openErrors = async (member) => {
-    setErrorsModal({ member, rows: [], allTime: null, loading: true, error: '' });
+    setErrorsModal({ member, rows: [], positives: [], allTime: null, loading: true, error: '' });
     try {
-      const out = await api.admin.teamStatsErrors(member.id, { from, to });
-      setErrorsModal({ member, rows: out.rows || [], allTime: out.all_time, loading: false, error: '' });
+      const [out, pos] = await Promise.all([
+        api.admin.teamStatsErrors(member.id, { from, to }),
+        api.admin.teamPositives(member.id, { from, to }).catch(() => ({ rows: [] })),
+      ]);
+      setErrorsModal({ member, rows: out.rows || [], positives: pos.rows || [], allTime: out.all_time, loading: false, error: '' });
     } catch (e) {
-      setErrorsModal({ member, rows: [], allTime: null, loading: false, error: String(e?.message || 'Could not load errors.') });
+      setErrorsModal({ member, rows: [], positives: [], allTime: null, loading: false, error: String(e?.message || 'Could not load errors.') });
+    }
+  };
+  const deletePositive = async (row) => {
+    if (!window.confirm('Remove this positive? Only do this if it was logged by mistake.')) return;
+    try {
+      await api.admin.deleteTeamPositive(row.id);
+      if (errorsModal) openErrors(errorsModal.member);
+      load();
+    } catch (err) {
+      alert(err.message);
     }
   };
 
@@ -344,7 +358,11 @@ export default function TeamStats() {
         <LogPositiveModal
           members={userOptions.length ? userOptions : data?.members || []}
           initialMemberId={positiveFor}
-          onClose={() => setPositiveFor(null)}
+          onClose={() => {
+            setPositiveFor(null);
+            load();
+            if (errorsModal) openErrors(errorsModal.member);
+          }}
         />
       )}
 
@@ -365,6 +383,7 @@ export default function TeamStats() {
                 <th>Sick leave</th>
                 <th>Compassionate leave</th>
                 <th title="Tips from customers, confirmed in the period (split between the mechanics on the job)">Tips</th>
+                <th title="Praise logged, good customer ratings (4-5 stars) and tips in the period. Click to see them.">Positives</th>
                 <th title="Mistakes logged against this person in the period. Click the numbers to see them.">
                   Errors
                   <div className="ts-err-sub">minor · major</div>
@@ -375,12 +394,12 @@ export default function TeamStats() {
             <tbody>
               {loading && (
                 <tr>
-                  <td colSpan={14}>Loading…</td>
+                  <td colSpan={15}>Loading…</td>
                 </tr>
               )}
               {!loading && data && data.members.length === 0 && (
                 <tr>
-                  <td colSpan={14} className="empty">
+                  <td colSpan={15} className="empty">
                     No team members match the filters.
                   </td>
                 </tr>
@@ -417,6 +436,16 @@ export default function TeamStats() {
                     <td>
                       <button
                         type="button"
+                        className={`ts-pos-cell${r.positives_count ? ' on' : ''}`}
+                        onClick={() => openErrors(r)}
+                        title="Click to see positives and errors"
+                      >
+                        {r.positives_count || 0}
+                      </button>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
                         className="ts-err-cell"
                         onClick={() => openErrors(r)}
                         title={`${r.errors_minor || 0} minor, ${r.errors_major || 0} major — click to view or log errors`}
@@ -443,7 +472,7 @@ export default function TeamStats() {
         <div className="modal-overlay" onClick={() => setErrorsModal(null)}>
           <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 'min(960px, 95vw)' }}>
             <header>
-              Errors — {errorsModal.member.display_name || errorsModal.member.username}
+              Positives &amp; errors — {errorsModal.member.display_name || errorsModal.member.username}
               <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: 400, marginTop: '0.25rem' }}>
                 Date filter: {from} to {to}
                 {errorsModal.allTime &&
@@ -456,6 +485,47 @@ export default function TeamStats() {
                   {errorsModal.error}
                 </div>
               ) : null}
+              <h4 className="ts-modal-h ts-modal-h-pos">Positives ({errorsModal.loading ? '…' : (errorsModal.positives || []).length})</h4>
+              {!errorsModal.loading && (errorsModal.positives || []).length === 0 && (
+                <p className="empty" style={{ margin: '0 0 1rem' }}>No positives in this period yet.</p>
+              )}
+              {(errorsModal.positives || []).length > 0 && (
+                <ul className="ts-pos-list" style={{ marginBottom: '1.25rem' }}>
+                  {errorsModal.positives.map((p, i) => (
+                    <li key={`${p.kind}-${p.id || p.job_id}-${i}`}>
+                      <span className="ts-pos-date">
+                        {p.at ? new Date(String(p.at).length <= 10 ? `${p.at}T00:00:00` : String(p.at).replace(' ', 'T') + 'Z').toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : ''}
+                      </span>
+                      <span className={`ts-pos-kind ${p.kind}`}>
+                        {p.kind === 'tip' ? 'Tip' : p.kind === 'rating' ? `★ ${p.rating}/5` : 'Praise'}
+                      </span>
+                      <span style={{ flex: 1 }}>
+                        {p.kind === 'tip'
+                          ? `KES ${Number(p.amount).toLocaleString()} from the customer${p.message ? ` – "${p.message}"` : ''}`
+                          : p.kind === 'rating'
+                            ? `Customer rated the job ${p.rating} out of 5${p.feedback ? `: "${p.feedback}"` : ''}`
+                            : p.description}
+                        {p.job_id ? (
+                          <>
+                            {' · '}
+                            <Link to={`/jobs/${p.job_id}`} onClick={() => setErrorsModal(null)}>
+                              {p.job_number}
+                            </Link>
+                            {p.registration ? <span style={{ color: 'var(--text-muted)' }}> {p.registration}</span> : null}
+                          </>
+                        ) : null}
+                        {p.kind === 'logged' && p.logged_by ? <span style={{ color: 'var(--text-muted)' }}> · by {p.logged_by}</span> : null}
+                      </span>
+                      {p.kind === 'logged' && (
+                        <button type="button" className="ts-pos-del" onClick={() => deletePositive(p)} aria-label="Remove positive">
+                          ×
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <h4 className="ts-modal-h ts-modal-h-err">Errors ({errorsModal.loading ? '…' : errorsModal.rows.length})</h4>
               <div className="table-wrap">
                 <table>
                   <thead>
@@ -514,6 +584,9 @@ export default function TeamStats() {
             </div>
             <footer>
               <button type="button" className="btn" onClick={() => setErrorsModal(null)}>Close</button>
+              <button type="button" className="btn ts-pos-btn" onClick={() => setPositiveFor(errorsModal.member.id)}>
+                + Log positive
+              </button>
               <button type="button" className="btn primary" onClick={() => openLogError(errorsModal.member)}>
                 + Log error for {errorsModal.member.display_name || errorsModal.member.username}
               </button>

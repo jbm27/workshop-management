@@ -506,6 +506,42 @@ adminRouter.post('/team-stats/positives', requireAdminPermission('can_manage_tea
 });
 
 adminRouter.get('/team-stats/:id/positives', requireAdminPermission('can_view_statistics_reports'), (req, res) => {
+  const uid = Number(req.params.id);
+  const from = String(req.query.from || '').trim();
+  const to = String(req.query.to || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to)) {
+    // Everything positive in the period: logged positives, good customer ratings (4-5 stars) on their jobs, tips.
+    const logged = db
+      .prepare(
+        `SELECT p.id, 'logged' AS kind, p.occurred_on AS at, p.description, p.job_id, j.job_number,
+           v.registration, v.make, v.model, COALESCE(au.display_name, au.username) AS logged_by
+         FROM team_member_positives p LEFT JOIN jobs j ON j.id = p.job_id LEFT JOIN vehicles v ON v.id = j.vehicle_id
+         LEFT JOIN admin_users au ON au.id = p.logged_by_admin_user_id
+         WHERE p.admin_user_id = ? AND date(p.occurred_on) >= date(?) AND date(p.occurred_on) <= date(?)`,
+      )
+      .all(uid, from, to);
+    const ratings = db
+      .prepare(
+        `SELECT j.id AS job_id, 'rating' AS kind, j.customer_rated_at AS at, j.job_number, j.customer_rating AS rating,
+           j.customer_feedback AS feedback, v.registration, v.make, v.model
+         FROM jobs j JOIN vehicles v ON v.id = j.vehicle_id
+         WHERE j.customer_rating >= 4 AND j.customer_rated_at IS NOT NULL
+           AND date(j.customer_rated_at) >= date(?) AND date(j.customer_rated_at) <= date(?)
+           AND (EXISTS (SELECT 1 FROM job_mechanics jm WHERE jm.job_id = j.id AND jm.admin_user_id = ?)
+             OR EXISTS (SELECT 1 FROM job_time_logs tl WHERE tl.job_id = j.id AND tl.admin_user_id = ?))`,
+      )
+      .all(from, to, uid, uid);
+    const tips = db
+      .prepare(
+        `SELECT t.job_id, 'tip' AS kind, t.reviewed_at AS at, a.amount, t.message, j.job_number, v.registration, v.make, v.model
+         FROM job_tip_allocations a JOIN job_tips t ON t.id = a.tip_id JOIN jobs j ON j.id = t.job_id
+         JOIN vehicles v ON v.id = j.vehicle_id
+         WHERE a.admin_user_id = ? AND t.status = 'confirmed' AND date(t.reviewed_at) >= date(?) AND date(t.reviewed_at) <= date(?)`,
+      )
+      .all(uid, from, to);
+    const rows = [...logged, ...ratings, ...tips].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    return res.json({ rows });
+  }
   const rows = db
     .prepare(
       `SELECT p.id, p.description, p.occurred_on, j.job_number, COALESCE(au.display_name, au.username) AS logged_by
@@ -789,6 +825,32 @@ adminRouter.get('/team-stats', requireAdminPermission('can_view_statistics_repor
     `)
     .all(fromRaw, toRaw);
   const errorsMap = new Map(errorRows.map((r) => [Number(r.admin_user_id), r]));
+  const positivesCount = (uid) =>
+    (Number(
+      db
+        .prepare(
+          'SELECT COUNT(*) AS n FROM team_member_positives WHERE admin_user_id = ? AND date(occurred_on) >= date(?) AND date(occurred_on) <= date(?)',
+        )
+        .get(uid, fromRaw, toRaw)?.n,
+    ) || 0) +
+    (Number(
+      db
+        .prepare(
+          `SELECT COUNT(*) AS n FROM jobs j WHERE j.customer_rating >= 4 AND j.customer_rated_at IS NOT NULL
+             AND date(j.customer_rated_at) >= date(?) AND date(j.customer_rated_at) <= date(?)
+             AND (EXISTS (SELECT 1 FROM job_mechanics jm WHERE jm.job_id = j.id AND jm.admin_user_id = ?)
+               OR EXISTS (SELECT 1 FROM job_time_logs tl WHERE tl.job_id = j.id AND tl.admin_user_id = ?))`,
+        )
+        .get(fromRaw, toRaw, uid, uid)?.n,
+    ) || 0) +
+    (Number(
+      db
+        .prepare(
+          `SELECT COUNT(*) AS n FROM job_tip_allocations a JOIN job_tips t ON t.id = a.tip_id
+           WHERE a.admin_user_id = ? AND t.status = 'confirmed' AND date(t.reviewed_at) >= date(?) AND date(t.reviewed_at) <= date(?)`,
+        )
+        .get(uid, fromRaw, toRaw)?.n,
+    ) || 0);
   const tipsMap = new Map(
     db
       .prepare(
@@ -838,6 +900,7 @@ adminRouter.get('/team-stats', requireAdminPermission('can_view_statistics_repor
       errors_minor: Number(errorsMap.get(id)?.minor || 0),
       errors_major: Number(errorsMap.get(id)?.major || 0),
       tips_total: Math.round(tipsMap.get(id) || 0),
+      positives_count: positivesCount(id),
     };
   });
 
