@@ -81,8 +81,29 @@ export const api = {
       const qs = sp.toString();
       return api.get(`/admin/team-stats/${adminUserId}/errors` + (qs ? `?${qs}` : ''));
     },
-    teamStatsPartsBoard: () => api.get('/admin/team-stats/parts-board'),
+    teamStatsPartsBoard: (hoursDate) =>
+      api.get('/admin/team-stats/parts-board' + (hoursDate ? `?hours_date=${encodeURIComponent(hoursDate)}` : '')),
     logTeamError: (body) => api.post('/admin/team-stats/errors', body),
+    logTeamPositive: (body) => api.post('/admin/team-stats/positives', body),
+    teamPositives: (adminUserId, params) => {
+      const qs = params?.from && params?.to ? `?from=${params.from}&to=${params.to}` : '';
+      return api.get(`/admin/team-stats/${adminUserId}/positives${qs}`);
+    },
+    deleteTeamPositive: (id) => api.delete(`/admin/team-stats/positives/${id}`),
+    /** Weekly report PDF (as a Blob) for { from, to, admin_user_id? }. */
+    weeklyReportPdf: async ({ from, to, admin_user_id }) => {
+      const token = typeof window !== 'undefined' ? window.localStorage.getItem('admin_token') : null;
+      const qs = new URLSearchParams({ from, to });
+      if (admin_user_id) qs.set('admin_user_id', String(admin_user_id));
+      const res = await fetch(`${API}/admin/team-stats/weekly-report?${qs}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || res.statusText);
+      }
+      return res.blob();
+    },
     deleteTeamError: (errorId) => api.delete(`/admin/team-stats/errors/${errorId}`),
   },
 
@@ -153,6 +174,8 @@ export const api = {
     deleteTimeLog: (jobId, logId) => api.delete(`/jobs/${jobId}/time-logs/${logId}`),
     deleteIdleTimeLog: (logId) => api.delete(`/jobs/time-logs/idle/${logId}`),
     forTimeLog: (q) => api.get('/jobs/for-time-log' + (q ? `?q=${encodeURIComponent(q)}` : '')),
+    confirmTip: (jobId, tipId, amount) => api.post(`/jobs/${jobId}/tips/${tipId}/confirm`, amount != null ? { amount } : {}),
+    rejectTip: (jobId, tipId, reason) => api.post(`/jobs/${jobId}/tips/${tipId}/reject`, { reason }),
     addExternalMechanic: (jobId, name) => api.post(`/jobs/${jobId}/external-mechanics`, { name }),
     removeExternalMechanic: (jobId, extId) => api.delete(`/jobs/${jobId}/external-mechanics/${extId}`),
     setMechanics: (jobId, admin_user_ids) => api.put(`/jobs/${jobId}/mechanics`, { admin_user_ids }),
@@ -362,6 +385,7 @@ export const api = {
       api.post(`/customer-portal/${encodeURIComponent(token)}/quotes/${quoteId}/approve-all`, {}),
     submitPaymentClaim: (token, invoiceId, data) =>
       api.post(`/customer-portal/${encodeURIComponent(token)}/invoices/${invoiceId}/payment-claims`, data),
+    sendTip: (token, jobId, data) => api.post(`/customer-portal/${encodeURIComponent(token)}/jobs/${jobId}/tips`, data),
     submitRating: (token, jobId, rating, feedback) =>
       api.post(`/customer-portal/${encodeURIComponent(token)}/jobs/${jobId}/rating`, { rating, feedback }),
   },

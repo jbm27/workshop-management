@@ -106,6 +106,45 @@ function migrate(db) {
       )
     `);
     db.run('CREATE INDEX IF NOT EXISTS idx_job_attachments_job ON job_attachments(job_id)');
+    // Team Stats: positives (praise / good work) logged for a team member, shown in the weekly report
+    db.run(`
+      CREATE TABLE IF NOT EXISTS team_member_positives (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        admin_user_id INTEGER NOT NULL REFERENCES admin_users(id),
+        description TEXT NOT NULL,
+        job_id INTEGER REFERENCES jobs(id) ON DELETE SET NULL,
+        occurred_on TEXT NOT NULL,
+        logged_by_admin_user_id INTEGER REFERENCES admin_users(id),
+        created_at TEXT DEFAULT (datetime('now'))
+      )
+    `);
+    db.run('CREATE INDEX IF NOT EXISTS idx_team_member_positives_user ON team_member_positives(admin_user_id, occurred_on)');
+    // Customer portal: tips for the mechanics on a job (M-Pesa code confirmed by the office, split between them)
+    db.run(`
+      CREATE TABLE IF NOT EXISTS job_tips (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+        customer_id INTEGER REFERENCES customers(id),
+        amount REAL NOT NULL,
+        mpesa_code TEXT NOT NULL,
+        message TEXT,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'rejected')),
+        reject_reason TEXT,
+        reviewed_by_admin_user_id INTEGER REFERENCES admin_users(id),
+        reviewed_at TEXT,
+        created_at TEXT DEFAULT (datetime('now'))
+      )
+    `);
+    db.run('CREATE INDEX IF NOT EXISTS idx_job_tips_job ON job_tips(job_id, status)');
+    db.run(`
+      CREATE TABLE IF NOT EXISTS job_tip_allocations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tip_id INTEGER NOT NULL REFERENCES job_tips(id) ON DELETE CASCADE,
+        admin_user_id INTEGER NOT NULL REFERENCES admin_users(id),
+        amount REAL NOT NULL
+      )
+    `);
+    db.run('CREATE INDEX IF NOT EXISTS idx_job_tip_allocations_user ON job_tip_allocations(admin_user_id)');
     // Outside / external mechanics who worked on a job (name only; they have no login)
     db.run(`
       CREATE TABLE IF NOT EXISTS job_external_mechanics (
@@ -290,6 +329,9 @@ function migrate(db) {
     }
     if (!jobCols.includes('customer_feedback')) {
       db.run('ALTER TABLE jobs ADD COLUMN customer_feedback TEXT');
+    }
+    if (!jobCols.includes('customer_rated_at')) {
+      db.run('ALTER TABLE jobs ADD COLUMN customer_rated_at TEXT');
     }
     if (!jobCols.includes('labour_hours_frozen')) {
       db.run('ALTER TABLE jobs ADD COLUMN labour_hours_frozen REAL');

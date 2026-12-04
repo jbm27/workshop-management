@@ -1243,3 +1243,44 @@ tr.lp-row:hover > td { background: #fafaf8; }
 .pb-age { font-size: 0.82rem; margin: 0.15rem 0 0.1rem; }
 .pb-age-mid { color: #b45309; font-weight: 600; }
 .pb-age-long { color: #b91c1c; font-weight: 600; }
+.pb-hours { margin-top: 0.5rem; padding-top: 0.45rem; border-top: 1px dashed var(--border); font-size: 0.85rem; }
+.pb-hours-none { color: #b91c1c; font-weight: 600; }
+.pb-car-hours { font-size: 0.82rem; color: #1d4ed8; margin-bottom: 0.1rem; }
+.pb-date { padding: 0.2rem 0.35rem; font-size: 0.85rem; }
+
+
+/* Job page: message customer on WhatsApp */
+.msg-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: -0.75rem 0 1.25rem; padding: 0.6rem 0.8rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface, #fff); }
+.msg-bar-label { font-size: 0.85rem; color: var(--text-muted); margin-right: 0.25rem; }
+.msg-btn { padding: 0.3rem 0.75rem; font-size: 0.88rem; }
+.msg-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.wa-btn { background: #25d366 !important; border-color: #25d366 !important; color: #fff !important; text-decoration: none; }
+
+/* Team Stats: positives */
+.ts-pos-btn { border-color: #16a34a !important; color: #166534 !important; }
+.ts-pos-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.88rem; }
+.ts-pos-list li { display: flex; gap: 0.6rem; align-items: baseline; padding: 0.35rem 0.5rem; border: 1px solid var(--border); border-radius: var(--radius); background: #f3fbf5; }
+.ts-pos-date { color: var(--text-muted); font-size: 0.8rem; white-space: nowrap; }
+.ts-pos-del { margin-left: auto; border: 0; background: none; color: var(--text-muted); cursor: pointer; font-size: 1rem; }
+.job-tips { border-color: #86efac; background: #f0fdf4; } .job-tips .portal-claim-row { border-top-color: #bbf7d0; }
+
+/* Portal: tip the mechanics */
+.cf-portal .cf-tip { border: 1.5px solid #f0c36d; background: #fffaf0; }
+.cf-portal .cf-tip-head { display: flex; gap: 0.75rem; align-items: flex-start; }
+.cf-portal .cf-tip-icon { font-size: 1.6rem; line-height: 1; }
+.cf-portal .cf-tip-title { margin: 0 0 0.25rem; font-size: 1.1rem; }
+.cf-portal .cf-tip-lead { margin: 0; font-size: 0.9rem; color: #525252; line-height: 1.5; }
+.cf-portal .cf-tip-thanks { margin-top: 0.75rem; padding: 0.55rem 0.75rem; border-radius: 8px; background: #e8f5e9; color: #2e7d32; font-weight: 600; font-size: 0.9rem; }
+.cf-portal .cf-tip-form { margin-top: 0.85rem; }
+.cf-portal .cf-tip-amounts { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 0.7rem; }
+.cf-portal .cf-tip-chip { padding: 0.45rem 0.85rem; border-radius: 999px; border: 1.5px solid #d4d4d4; background: #fff; font-weight: 600; cursor: pointer; font-size: 0.9rem; }
+.cf-portal .cf-tip-chip.on { border-color: #111; background: #111; color: #fff; }
+.cf-portal .cf-tip-other { width: 9rem; padding: 0.45rem 0.6rem; border: 1.5px solid #d4d4d4; border-radius: 999px; font-size: 16px; }
+.ts-modal-h { margin: 0 0 0.5rem; font-size: 0.95rem; }
+.ts-modal-h-pos { color: #166534; }
+.ts-modal-h-err { color: #b91c1c; }
+.ts-pos-kind { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.05rem 0.4rem; border-radius: 4px; background: #dcfce7; color: #166534; white-space: nowrap; }
+.ts-pos-kind.tip { background: #fef3c7; color: #92400e; }
+.ts-pos-kind.rating { background: #e0f2fe; color: #075985; }
+.ts-pos-cell { min-width: 2rem; padding: 0.15rem 0.5rem; border-radius: 999px; border: 1px solid var(--border); background: var(--surface, #fff); cursor: pointer; font-weight: 600; color: var(--text-muted); }
+.ts-pos-cell.on { background: #dcfce7; border-color: #86efac; color: #166534; }

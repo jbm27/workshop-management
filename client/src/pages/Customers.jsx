@@ -73,22 +73,29 @@ export default function Customers() {
     }
   };
 
+  const [portalModal, setPortalModal] = useState(null); // { customer, portal_url, copied }
   const getPortalLink = async (customer) => {
     try {
-      const { portal_url } = await api.customers.portalLink(customer.id);
-      setPortalUrl(portal_url);
-      // Also copy to clipboard for convenience if available
-      if (navigator.clipboard && portal_url) {
-        try {
-          await navigator.clipboard.writeText(portal_url);
-        } catch (_) {
-          // ignore clipboard errors
-        }
-      }
-      alert(`Portal link for ${customer.name}:\n\n${portal_url}\n\n(It has been copied to your clipboard if your browser allows it.)`);
+      const out = await api.customers.portalLink(customer.id);
+      setPortalUrl(out.portal_url);
+      setPortalModal({ customer, ...out, copied: false });
     } catch (err) {
       alert(err.message);
     }
+  };
+  const copyPortalLink = async () => {
+    try {
+      await navigator.clipboard.writeText(portalModal.portal_url);
+      setPortalModal((m) => ({ ...m, copied: true }));
+    } catch {
+      window.prompt('Copy this link:', portalModal.portal_url);
+    }
+  };
+  const whatsappPortalLink = () => {
+    const c = portalModal.customer;
+    const phone = String(c.phone || '').replace(/\D/g, '').replace(/^0/, '254');
+    const text = `Hello${c.name ? ` ${c.name}` : ''}, here is your Chequered Flag customer portal link to follow your vehicle, quotes and invoices: ${portalModal.portal_url}`;
+    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
   };
 
   return (
@@ -158,6 +165,30 @@ export default function Customers() {
               ))}
             </tbody>
           </table>
+          {portalModal && (
+            <div className="modal-overlay" onClick={() => setPortalModal(null)}>
+              <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '560px' }}>
+                <header>Customer portal · {portalModal.customer.company_name || portalModal.customer.name}</header>
+                <div className="body">
+                  <input type="text" readOnly value={portalModal.portal_url} onFocus={(e) => e.target.select()} style={{ width: '100%' }} />
+                  <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: '0.6rem 0 0' }}>
+                    Anyone with this link can see this customer's jobs, quotes and invoices, so only send it to them.
+                  </p>
+                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.9rem' }}>
+                    <button type="button" className="btn primary" onClick={copyPortalLink}>
+                      {portalModal.copied ? '✓ Copied' : 'Copy portal link'}
+                    </button>
+                    <button type="button" className="btn" onClick={whatsappPortalLink} disabled={!portalModal.customer.phone}>
+                      Send on WhatsApp
+                    </button>
+                    <button type="button" className="btn" onClick={() => setPortalModal(null)} style={{ marginLeft: 'auto' }}>
+                      Close
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
       {modal && (

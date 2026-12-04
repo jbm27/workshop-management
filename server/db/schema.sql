@@ -163,6 +163,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   vehicle_released_at TEXT,
   customer_rating INTEGER,
   customer_feedback TEXT,
+  customer_rated_at TEXT,
   labour_hours_frozen REAL,
   labour_rate_frozen REAL,
   labour_cost_frozen REAL,
@@ -460,3 +461,38 @@ CREATE INDEX IF NOT EXISTS idx_bookings_start ON bookings(start_at);
 CREATE INDEX IF NOT EXISTS idx_invoices_job ON invoices(job_id);
 CREATE INDEX IF NOT EXISTS idx_invoices_customer ON invoices(customer_id);
 CREATE INDEX IF NOT EXISTS idx_job_parts_job ON job_parts(job_id);
+
+-- Team Stats: positives (praise / good work) logged for a team member, shown in the weekly report
+CREATE TABLE IF NOT EXISTS team_member_positives (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  admin_user_id INTEGER NOT NULL REFERENCES admin_users(id),
+  description TEXT NOT NULL,
+  job_id INTEGER REFERENCES jobs(id) ON DELETE SET NULL,
+  occurred_on TEXT NOT NULL,
+  logged_by_admin_user_id INTEGER REFERENCES admin_users(id),
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_team_member_positives_user ON team_member_positives(admin_user_id, occurred_on);
+
+-- Customer portal: tips for the mechanics on a job (M-Pesa code confirmed by the office, split between them)
+CREATE TABLE IF NOT EXISTS job_tips (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  customer_id INTEGER REFERENCES customers(id),
+  amount REAL NOT NULL,
+  mpesa_code TEXT NOT NULL,
+  message TEXT,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'rejected')),
+  reject_reason TEXT,
+  reviewed_by_admin_user_id INTEGER REFERENCES admin_users(id),
+  reviewed_at TEXT,
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_job_tips_job ON job_tips(job_id, status);
+CREATE TABLE IF NOT EXISTS job_tip_allocations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tip_id INTEGER NOT NULL REFERENCES job_tips(id) ON DELETE CASCADE,
+  admin_user_id INTEGER NOT NULL REFERENCES admin_users(id),
+  amount REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_job_tip_allocations_user ON job_tip_allocations(admin_user_id);

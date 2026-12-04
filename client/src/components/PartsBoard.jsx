@@ -8,6 +8,50 @@ function fmtDate(s) {
   return Number.isNaN(d.getTime()) ? s : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 }
 
+/** Local YYYY-MM-DD. */
+function ymd(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** The previous working day: yesterday, skipping Sunday (so on a Monday it's Saturday). */
+function previousWorkingDay() {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  if (d.getDay() === 0) d.setDate(d.getDate() - 1);
+  return ymd(d);
+}
+
+/** "yesterday" / "Sat 28 Nov" for the chosen hours date. */
+function dayLabel(dateStr) {
+  const y = new Date();
+  y.setDate(y.getDate() - 1);
+  if (dateStr === ymd(y)) return 'yesterday';
+  if (dateStr === ymd(new Date())) return 'today';
+  const d = new Date(`${dateStr}T00:00:00`);
+  return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+const fmtH = (n) => `${Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} h`;
+
+/** Hours a mechanic logged on the chosen day: total, then jobs / idle / absent. */
+function HoursOnDay({ hours }) {
+  if (!hours) return null;
+  const label = dayLabel(hours.date);
+  if (!hours.total) {
+    return <div className="pb-hours pb-hours-none">No hours logged {label}</div>;
+  }
+  const bits = [];
+  if (hours.jobs) bits.push(`${fmtH(hours.jobs)} on ${hours.job_count} job${hours.job_count === 1 ? '' : 's'}`);
+  if (hours.idle) bits.push(`${fmtH(hours.idle)} idle`);
+  if (hours.absent) bits.push(`${fmtH(hours.absent)} absent`);
+  return (
+    <div className="pb-hours">
+      <strong>{fmtH(hours.total)}</strong> logged {label}
+      <div className="pb-muted">{bits.join(' · ')}</div>
+    </div>
+  );
+}
+
 /** "In workshop 3 days (since 30 Nov)", counted in calendar days from when the job was opened. */
 function TimeInWorkshop({ since }) {
   if (!since) return null;
@@ -47,15 +91,16 @@ export default function PartsBoard({ onClose }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [hideEmpty, setHideEmpty] = useState(false);
+  const [hoursDate, setHoursDate] = useState(previousWorkingDay);
 
   const load = () => {
     setError('');
     api.admin
-      .teamStatsPartsBoard()
+      .teamStatsPartsBoard(hoursDate)
       .then(setData)
       .catch((e) => setError(e.message || 'Could not load the parts board'));
   };
-  useEffect(load, []);
+  useEffect(load, [hoursDate]);
 
   const mechanics = (data?.mechanics || []).filter((m) => !hideEmpty || m.cars.length > 0);
   const totals = (data?.mechanics || []).reduce(
@@ -73,9 +118,20 @@ export default function PartsBoard({ onClose }) {
             <div className="pb-sub">
               {today} · In progress cars only
               {data && ` · ${totals.cars} car${totals.cars === 1 ? '' : 's'}, ${totals.parts} part${totals.parts === 1 ? '' : 's'}, ${totals.waiting} waiting`}
+              {data?.hours_date && ` · hours from ${new Date(`${data.hours_date}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}`}
             </div>
           </div>
           <div className="pb-actions">
+            <label className="pb-toggle">
+              Hours logged on
+              <input
+                type="date"
+                value={hoursDate}
+                max={ymd(new Date())}
+                onChange={(e) => e.target.value && setHoursDate(e.target.value)}
+                className="pb-date"
+              />
+            </label>
             <label className="pb-toggle">
               <input type="checkbox" checked={hideEmpty} onChange={(e) => setHideEmpty(e.target.checked)} /> Hide mechanics with
               nothing assigned
@@ -116,6 +172,7 @@ export default function PartsBoard({ onClose }) {
                         {m.counts.cars} car{m.counts.cars === 1 ? '' : 's'} · {m.counts.parts} part{m.counts.parts === 1 ? '' : 's'}
                       </div>
                       {m.counts.waiting > 0 && <div className="pb-flag">{m.counts.waiting} waiting</div>}
+                      <HoursOnDay hours={m.hours} />
                     </td>
                   );
                   if (m.cars.length === 0) {
@@ -139,6 +196,11 @@ export default function PartsBoard({ onClose }) {
                           <td rowSpan={Math.max(1, c.parts.length)} className="pb-car">
                             <strong>{c.registration || '—'}</strong> {[c.make, c.model].filter(Boolean).join(' ')}
                             <TimeInWorkshop since={c.created_at} />
+                            {c.hours_on_date > 0 && (
+                              <div className="pb-car-hours">
+                                ⏱ {fmtH(c.hours_on_date)} logged {dayLabel(data.hours_date || hoursDate)}
+                              </div>
+                            )}
                             <div className="pb-muted">
                               <Link to={`/jobs/${c.id}`}>{c.job_number}</Link>
                               {c.description ? ` · ${c.description}` : ''}

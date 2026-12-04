@@ -239,7 +239,7 @@ export default function InvoiceDetail() {
       return alert(err.message);
     }
     try {
-      await api.invoices.addItem(id, {
+      const added = await api.invoices.addItem(id, {
         description,
         quantity,
         unit_price,
@@ -249,6 +249,7 @@ export default function InvoiceDetail() {
         type: quoteLineDraft.stockItemId ? 'part' : undefined,
         ...vat,
       });
+      if (added?.stock_warning) alert(`Line added, but stock wasn't updated: ${added.stock_warning}`);
       await refresh();
       setAddQuoteItem(false);
       setQuoteLineDraft(emptyStockLineDraft());
@@ -260,7 +261,8 @@ export default function InvoiceDetail() {
 
   const updateQuoteItem = async (itemId, data) => {
     try {
-      await api.invoices.updateItem(id, itemId, data);
+      const saved = await api.invoices.updateItem(id, itemId, data);
+      if (saved?.stock_warning) alert(`Line saved, but stock wasn't updated: ${saved.stock_warning}`);
       await refresh();
       setEditingItemId(null);
     } catch (err) {
@@ -331,7 +333,6 @@ export default function InvoiceDetail() {
   const lineDragDisabled =
     !inv ||
     !['quote', 'invoice'].includes(inv.type) ||
-    (inv.type === 'invoice' && String(inv.status || '') === 'paid') ||
     (!!inv.job_id && ['completed', 'cancelled'].includes(String(inv.job_status || ''))) ||
     !!editingItemId ||
     addQuoteItem ||
@@ -378,9 +379,9 @@ export default function InvoiceDetail() {
   const isQuote = inv.type === 'quote';
   // Job-linked quotes can be edited here too (same rules as on the job page) until the job is closed.
   const jobClosed = !!inv.job_id && ['completed', 'cancelled'].includes(String(inv.job_status || ''));
-  // Invoices can be corrected here too, until they're fully paid (payments would no longer match).
+  // Quotes and invoices can be corrected here (paid invoices too: the balance updates after a change).
   const invoicePaid = inv.type === 'invoice' && String(inv.status || '') === 'paid';
-  const canEditQuoteLines = !jobClosed && (isQuote || (inv.type === 'invoice' && !invoicePaid));
+  const canEditQuoteLines = !jobClosed && (isQuote || inv.type === 'invoice');
   const canJobInvoicePdf =
     inv.type !== 'invoice' || !inv.job_id || canDownloadJobInvoicePdf({ status: inv.job_status });
   const quoteApprovedCount = isQuote ? items.filter((it) => !isHeaderLine(it) && isQuoteLineApproved(it)).length : 0;
@@ -545,8 +546,15 @@ export default function InvoiceDetail() {
               <div style={{ fontSize: '1.15rem' }}>{kes(amountPaid)}</div>
             </div>
             <div>
-              <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Balance</div>
-              <div style={{ fontSize: '1.15rem', fontWeight: 600 }}>{kes(balance)}</div>
+              <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{balance < 0 ? 'Overpaid' : 'Balance'}</div>
+              <div style={{ fontSize: '1.15rem', fontWeight: 600, color: balance < 0 ? '#b45309' : undefined }}>
+                {kes(Math.abs(balance))}
+              </div>
+              {balance < 0 && (
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', maxWidth: '16rem' }}>
+                  The customer has paid more than the total. Refund it or keep it as credit.
+                </div>
+              )}
             </div>
           </div>
 
@@ -659,8 +667,9 @@ export default function InvoiceDetail() {
           </p>
         )}
         {invoicePaid && !jobClosed && (
-          <p style={{ fontSize: '0.88rem', margin: '0 0 0.75rem', color: 'var(--text-muted)' }}>
-            This invoice is fully paid, so its lines are locked. To correct it, remove the payment first, then edit the lines.
+          <p style={{ fontSize: '0.88rem', margin: '0 0 0.75rem', padding: '0.5rem 0.75rem', background: '#fff8e6', border: '1px solid #f0c36d', borderRadius: 'var(--radius)' }}>
+            This invoice has been <strong>paid</strong>. You can still correct its lines: if the total goes up, it shows a balance
+            due again; if it goes down, the customer will have paid more than the new total.
           </p>
         )}
         {canEditQuoteLines && (
