@@ -90,14 +90,14 @@ export default function PartsBoard({ onClose }) {
                 <tbody>
                   {vehicles.map((v) => (
                     <tr key={v.job_id}>
-                      <td className="pb-veh">
+                      <td className="pb-veh" data-label="Vehicle">
                         <Link to={`/jobs/${v.job_id}`} className="pb-reg" title={`${v.job_number} · ${[v.make, v.model].filter(Boolean).join(' ')}`}>
                           {v.registration || v.job_number}
                         </Link>
                         {(v.make || v.model) && <div className="pb-model">{[v.make, v.model].filter(Boolean).join(' ')}</div>}
                         <DaysInWorkshop since={v.created_at} />
                       </td>
-                      <td>
+                      <td data-label="Parts (LPO)" className={v.parts.length === 0 ? 'pb-empty-cell' : undefined}>
                         {v.parts.length === 0 ? (
                           <span className="pb-muted">—</span>
                         ) : (
@@ -114,7 +114,7 @@ export default function PartsBoard({ onClose }) {
                           </ul>
                         )}
                       </td>
-                      <td>
+                      <td data-label="Tasks" className={v.tasks.length === 0 ? 'pb-empty-cell' : undefined}>
                         {v.tasks.length === 0 ? (
                           <span className="pb-muted">—</span>
                         ) : (
@@ -128,7 +128,7 @@ export default function PartsBoard({ onClose }) {
                           </ul>
                         )}
                       </td>
-                      <td>
+                      <td data-label="Mechanics">
                         {v.mechanics.length === 0 ? (
                           <span className="pb-unassigned">Not assigned</span>
                         ) : (

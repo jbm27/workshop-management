@@ -1385,3 +1385,26 @@ tr.lp-row:hover > td { background: #fafaf8; }
 .cf-portal .wc-deposit { margin-top: 0.7rem; background: none; border: 0; padding: 0; color: #111; font-weight: 600; text-decoration: underline; cursor: pointer; font-size: 0.9rem; }
 .cf-portal .wc-pay { margin-top: 0.9rem; }
 .cf-portal .wc-balance { margin: 0.35rem 0 0; font-size: 0.95rem; } .cf-portal .wc-balance b { color: #c8102e; }
+
+/* Mechanic Parts Grid on phones: one card per car, sections stacked and labelled */
+@media (max-width: 700px) {
+  .pb-overlay { padding: 0 !important; align-items: stretch !important; }
+  .pb-modal { max-width: 100vw !important; width: 100vw !important; max-height: 100vh !important; height: 100vh; border-radius: 0 !important; }
+  .pb-header { padding: 0.8rem 0.9rem !important; }
+  .pb-actions .btn { padding: 0.35rem 0.75rem; }
+  .pb-modal .body { padding: 0.6rem !important; }
+  .pb-grid, .pb-grid tbody, .pb-grid tr, .pb-grid td { display: block; width: 100%; }
+  .pb-grid thead { display: none; }
+  .pb-grid > tbody > tr { border: 1px solid var(--border); border-radius: 12px; margin-bottom: 0.75rem; padding: 0.7rem 0.85rem; background: var(--surface, #fff); }
+  .pb-grid > tbody > tr > td { border: 0 !important; padding: 0.35rem 0 !important; }
+  .pb-grid > tbody > tr > td.pb-veh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.6rem; padding-bottom: 0.5rem !important; border-bottom: 1px solid var(--border) !important; margin-bottom: 0.25rem; }
+  .pb-grid > tbody > tr > td.pb-veh .pb-model { flex-basis: 100%; order: 2; margin: 0; }
+  .pb-grid > tbody > tr > td.pb-veh .pb-age { order: 1; margin: 0; }
+  .pb-grid > tbody > tr > td:not(.pb-veh)::before { content: attr(data-label); display: block; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 0.25rem; }
+  .pb-grid > tbody > tr > td.pb-empty-cell { display: none; }
+  .pb-grid .table-wrap, .pb-modal .table-wrap { overflow: visible; }
+}
+@media (max-width: 700px) {
+  .pb-overlay { z-index: 3000 !important; }
+  .pb-grid > tbody > tr, .pb-grid > tbody > tr:hover, .pb-grid > tbody > tr > td { background: var(--surface, #fff) !important; }
+}
