@@ -104,8 +104,9 @@ function findCustomerByToken(token) {
 }
 
 /** Jobs where the customer may still approve quote lines in the portal. */
+/** Customers approve quote items only while the car is being worked on (not once it's released). */
 function jobAllowsQuoteApproval(status) {
-  return status === 'pending' || status === 'in_progress' || status === 'vehicle_released';
+  return status === 'pending' || status === 'in_progress';
 }
 
 function assertQuoteApprovalAllowed(quote) {

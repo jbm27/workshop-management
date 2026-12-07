@@ -537,7 +537,8 @@ function InProgressStrip({ job }) {
 }
 
 /** Job statuses where the customer can still approve quote items (same rule as the server). */
-const QUOTE_APPROVAL_STATUSES = ['pending', 'in_progress', 'vehicle_released'];
+// Approval only while the car is being worked on; once it's released the quote is closed.
+const QUOTE_APPROVAL_STATUSES = ['pending', 'in_progress'];
 
 /** Quote items still waiting for the customer (headers and the labour line don't count). */
 function isQuoteLineDeclined(line) {
@@ -1555,7 +1556,9 @@ function QuoteSection({ quote, allowApprove, onToggleApprove, onApproveAllQuote,
     needsApproval
       ? null
       : quotePendingCount > 0
-        ? `${quotePendingCount} not approved`
+        ? allowApprove
+          ? `${quotePendingCount} not approved`
+          : `${quotePendingCount} not included`
         : declinedCount > 0
           ? 'All decided'
           : 'All approved',
@@ -1574,7 +1577,7 @@ function QuoteSection({ quote, allowApprove, onToggleApprove, onApproveAllQuote,
       meta={meta}
       defaultOpen={needsApproval}
     >
-      {(needsApproval || (!allowApprove && quotePendingCount > 0)) && (
+      {needsApproval && (
         <div className="cf-quote-bar">
           {needsApproval ? (
             <>
@@ -1684,7 +1687,9 @@ function QuoteSection({ quote, allowApprove, onToggleApprove, onApproveAllQuote,
                         </button>
                       </span>
                     ) : (
-                      <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>Pending</span>
+                      <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+                        {allowApprove ? 'Pending' : 'Not included'}
+                      </span>
                     )}
                   </td>
                   <td>
