@@ -1411,3 +1411,4 @@ tr.lp-row:hover > td { background: #fafaf8; }
 .cf-portal .inv-mini { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; padding: 0.75rem 1rem !important; }
 .cf-portal .inv-mini-title { font-weight: 700; }
 .cf-portal .inv-mini .cf-pdf-locked { font-size: 0.82rem; }
+.cf-portal .hm-tip-link { font-size: 0.88rem; font-weight: 600; color: #92400e; text-decoration: none; background: #fffaf0; border: 1px solid #f0c36d; border-radius: 10px; padding: 0.5rem 0.7rem; }

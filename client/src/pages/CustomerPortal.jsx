@@ -323,7 +323,7 @@ function PortalTipSection({ token, job, till, onSent }) {
   };
 
   return (
-    <section className="card cf-tip">
+    <section className="card cf-tip" id="portal-tip">
       <div className="cf-tip-head">
         <span className="cf-tip-icon" aria-hidden="true">🙏</span>
         <div>
@@ -1070,6 +1070,13 @@ function LiveCarCard({ job, till }) {
       </div>
       {next}
       {released && <div className="hm-meta">{collectionHoursToday()} · Ngong Road, Karen</div>}
+      {job.tipping?.open && !(job.tipping.tips || []).some((t) => t.status !== 'rejected') && (
+        <Link className="hm-tip-link" to={`job/${job.id}#portal-tip`}>
+          🙏 Say thank you to {job.tipping.mechanics.length > 1
+            ? `${job.tipping.mechanics.slice(0, -1).join(', ')} & ${job.tipping.mechanics[job.tipping.mechanics.length - 1]}`
+            : job.tipping.mechanics[0]} with a tip →
+        </Link>
+      )}
       <Link className="hm-link" to={`job/${job.id}`}>
         Open job {job.job_number}
       </Link>
@@ -1529,6 +1536,14 @@ function PortalJobDetail() {
   }, [token, jobId]);
 
   usePortalAutoRefresh(() => (saving ? null : reload()), [token, jobId, saving]);
+
+  // "Say thank you" link from the home page: scroll to the tip section once the job has loaded.
+  const scrolledToHash = useRef(false);
+  useEffect(() => {
+    if (!payload || scrolledToHash.current || window.location.hash !== '#portal-tip') return;
+    scrolledToHash.current = true;
+    setTimeout(() => document.getElementById('portal-tip')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
+  }, [payload]);
 
   const toggleApprove = async (quoteId, itemId, approved) => {
     if (!token) return;

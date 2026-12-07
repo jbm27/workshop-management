@@ -543,6 +543,7 @@ customerPortalRouter.get('/:token', (req, res) => {
     const active = ACTIVE.includes(String(job.status));
     const out = portalJobPayload(job, { withTasks: active });
     if (!active) out.work = Number(job.is_repeat_job) === 1 ? [] : jobWorkSummary(job.id);
+    else out.tipping = portalTipInfo(job);
     out.description = job.description || null;
     return out;
   });
