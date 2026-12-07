@@ -81,8 +81,7 @@ export const api = {
       const qs = sp.toString();
       return api.get(`/admin/team-stats/${adminUserId}/errors` + (qs ? `?${qs}` : ''));
     },
-    teamStatsPartsBoard: (hoursDate) =>
-      api.get('/admin/team-stats/parts-board' + (hoursDate ? `?hours_date=${encodeURIComponent(hoursDate)}` : '')),
+    teamStatsPartsBoard: () => api.get('/admin/team-stats/parts-board'),
     logTeamError: (body) => api.post('/admin/team-stats/errors', body),
     logTeamPositive: (body) => api.post('/admin/team-stats/positives', body),
     teamPositives: (adminUserId, params) => {

@@ -583,134 +583,48 @@ adminRouter.delete('/team-stats/errors/:errorId', requireAdminPermission('can_ma
 });
 
 /**
- * Morning parts board: for each mechanic, the In progress cars they're on and the parts
- * (LPO / IPR lines) assigned to them on those cars, with received / fitted state.
- * A car appears under a mechanic if they're assigned to the job or have a part on it.
+ * Mechanic Parts Grid (morning meeting): one row per In progress car, longest in the workshop first:
+ * registration + days in, its LPO parts with received / fitted state, its tasks, and the mechanics assigned.
  */
 adminRouter.get('/team-stats/parts-board', requireAdminPermission('can_view_statistics_reports'), (req, res) => {
-  // Hours logged on this day (the page sends the previous working day in local time).
-  const hoursDate = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.hours_date || '')) ? String(req.query.hours_date) : null;
-  const jobHours = hoursDate
-    ? db
-        .prepare(
-          `SELECT admin_user_id AS member_id, job_id, SUM(hours) AS hours FROM job_time_logs
-           WHERE date(worked_at) = ? GROUP BY admin_user_id, job_id`,
-        )
-        .all(hoursDate)
-    : [];
-  const otherHours = hoursDate
-    ? db
-        .prepare(
-          `SELECT admin_user_id AS member_id, reason, SUM(hours) AS hours FROM mechanic_idle_time_logs
-           WHERE date(worked_at) = ? GROUP BY admin_user_id, reason`,
-        )
-        .all(hoursDate)
-    : [];
-  const ABSENT = ['annual_leave', 'sick_leave', 'compassionate_leave'];
-  const parts = db
+  const jobs = db
     .prepare(
-      `
-      SELECT p.* FROM (
-        SELECT 'lpo' AS doc_type, l.ref AS doc_ref, s.name AS supplier_name, ll.id AS line_id,
-          ll.description, ll.quantity, ll.assigned_admin_user_id AS member_id,
-          COALESCE(ll.received_confirmed, 0) AS received, ll.received_confirmed_at AS received_at,
-          COALESCE(ll.fitted_confirmed, 0) AS fitted, ll.fitted_confirmed_at AS fitted_at,
-          COALESCE(l.finalized, 0) AS doc_finalized, ll.created_at AS assigned_at, i.job_id
-        FROM lpo_lines ll
-        JOIN lpos l ON l.id = ll.lpo_id
-        LEFT JOIN suppliers s ON s.id = l.supplier_id
-        JOIN invoices i ON i.id = l.invoice_id
-        WHERE ll.assigned_admin_user_id IS NOT NULL AND COALESCE(l.approved, 0) = 1
-        UNION ALL
-        SELECT 'ipr', ip.ref, 'Stores', il.id, il.description, il.quantity, il.assigned_admin_user_id,
-          COALESCE(il.received_confirmed, 0), il.received_confirmed_at, NULL, NULL,
-          COALESCE(ip.finalized, 0), il.created_at, i.job_id
-        FROM ipr_lines il
-        JOIN iprs ip ON ip.id = il.ipr_id
-        JOIN invoices i ON i.id = ip.invoice_id
-        WHERE il.assigned_admin_user_id IS NOT NULL AND COALESCE(ip.approved, 0) = 1
-      ) p
-      JOIN jobs j ON j.id = p.job_id AND j.status = 'in_progress'
-      ORDER BY p.job_id, p.doc_ref, p.line_id
-    `,
+      `SELECT j.id, j.job_number, j.created_at, v.registration, v.make, v.model
+       FROM jobs j JOIN vehicles v ON v.id = j.vehicle_id
+       WHERE j.status = 'in_progress' ORDER BY j.created_at ASC, j.id ASC`,
     )
     .all();
-  const jobLinks = db
-    .prepare(
-      `SELECT jm.admin_user_id AS member_id, jm.job_id FROM job_mechanics jm
-       JOIN jobs j ON j.id = jm.job_id AND j.status = 'in_progress'`,
-    )
-    .all();
-  const jobIds = [...new Set([...parts.map((p) => p.job_id), ...jobLinks.map((l) => l.job_id)])];
-  const jobsById = new Map();
-  if (jobIds.length) {
-    const ph = jobIds.map(() => '?').join(',');
-    for (const j of db
-      .prepare(
-        `SELECT j.id, j.job_number, j.description, j.due_date, j.created_at, j.is_repeat_job,
-           v.registration, v.make, v.model, COALESCE(c.company_name, c.name) AS customer_name
-         FROM jobs j JOIN vehicles v ON v.id = j.vehicle_id LEFT JOIN customers c ON c.id = j.customer_id
-         WHERE j.id IN (${ph})`,
-      )
-      .all(...jobIds)) {
-      jobsById.set(j.id, j);
-    }
-  }
-  const memberIds = [...new Set([...parts.map((p) => p.member_id), ...jobLinks.map((l) => l.member_id)])];
-  const members = db
-    .prepare(
-      `SELECT id, username, display_name, is_mechanic, active FROM admin_users
-       WHERE (active = 1 AND is_mechanic = 1)${memberIds.length ? ` OR id IN (${memberIds.map(() => '?').join(',')})` : ''}
-       ORDER BY display_name, username`,
-    )
-    .all(...memberIds);
-  const board = members.map((m) => {
-    const cars = new Map();
-    const carFor = (jobId) => {
-      if (!cars.has(jobId)) cars.set(jobId, { ...jobsById.get(jobId), assigned_to_job: false, parts: [] });
-      return cars.get(jobId);
-    };
-    for (const l of jobLinks) if (l.member_id === m.id) carFor(l.job_id).assigned_to_job = true;
-    for (const p of parts) {
-      if (p.member_id !== m.id) continue;
-      const { member_id, job_id, ...rest } = p;
-      carFor(job_id).parts.push(rest);
-    }
-    const list = [...cars.values()].sort((a, b) =>
-      String(a.created_at || '').localeCompare(String(b.created_at || '')),
-    );
-    const allParts = list.flatMap((c) => c.parts);
-    const r2 = (n) => Math.round(n * 100) / 100;
-    const mine = jobHours.filter((h) => h.member_id === m.id);
-    for (const c of list) {
-      c.hours_on_date = r2(mine.filter((h) => h.job_id === c.id).reduce((t, h) => t + (Number(h.hours) || 0), 0));
-    }
-    const other = otherHours.filter((h) => h.member_id === m.id);
-    const hours = hoursDate
-      ? {
-          date: hoursDate,
-          jobs: r2(mine.reduce((t, h) => t + (Number(h.hours) || 0), 0)),
-          idle: r2(other.filter((h) => !ABSENT.includes(h.reason)).reduce((t, h) => t + (Number(h.hours) || 0), 0)),
-          absent: r2(other.filter((h) => ABSENT.includes(h.reason)).reduce((t, h) => t + (Number(h.hours) || 0), 0)),
-          job_count: new Set(mine.map((h) => h.job_id)).size,
-        }
-      : null;
-    if (hours) hours.total = r2(hours.jobs + hours.idle + hours.absent);
+  const lpoParts = db.prepare(
+    `SELECT ll.id, ll.description, ll.quantity, COALESCE(ll.received_confirmed, 0) AS received,
+       COALESCE(ll.fitted_confirmed, 0) AS fitted
+     FROM lpo_lines ll JOIN lpos l ON l.id = ll.lpo_id JOIN invoices i ON i.id = l.invoice_id
+     WHERE i.job_id = ? ORDER BY l.id, ll.id`,
+  );
+  const tasks = db.prepare('SELECT id, description, COALESCE(completed, 0) AS completed FROM job_tasks WHERE job_id = ? ORDER BY sort_order, id');
+  const mechanics = db.prepare(
+    `SELECT COALESCE(au.display_name, au.username) AS name FROM job_mechanics jm
+     JOIN admin_users au ON au.id = jm.admin_user_id WHERE jm.job_id = ? ORDER BY au.display_name`,
+  );
+  const external = db.prepare('SELECT name FROM job_external_mechanics WHERE job_id = ? ORDER BY id');
+  const vehicles = jobs.map((j) => {
+    const parts = lpoParts.all(j.id);
     return {
-      hours,
-      id: m.id,
-      name: m.display_name || m.username,
-      is_mechanic: !!m.is_mechanic,
-      cars: list,
-      counts: {
-        cars: list.length,
-        parts: allParts.length,
-        waiting: allParts.filter((p) => !p.received).length,
-        to_fit: allParts.filter((p) => p.received && p.doc_type === 'lpo' && !p.fitted).length,
-      },
+      job_id: j.id,
+      job_number: j.job_number,
+      registration: j.registration,
+      make: j.make,
+      model: j.model,
+      created_at: j.created_at,
+      parts,
+      tasks: tasks.all(j.id),
+      mechanics: [
+        ...mechanics.all(j.id).map((m) => ({ name: m.name, external: false })),
+        ...external.all(j.id).map((m) => ({ name: m.name, external: true })),
+      ],
+      waiting: parts.filter((p) => !Number(p.received)).length,
     };
   });
-  res.json({ generated_at: new Date().toISOString(), hours_date: hoursDate, mechanics: board });
+  res.json({ generated_at: new Date().toISOString(), vehicles });
 });
 
 adminRouter.get('/team-stats', requireAdminPermission('can_view_statistics_reports'), (req, res) => {

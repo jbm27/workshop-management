@@ -1284,3 +1284,19 @@ tr.lp-row:hover > td { background: #fafaf8; }
 .ts-pos-kind.rating { background: #e0f2fe; color: #075985; }
 .ts-pos-cell { min-width: 2rem; padding: 0.15rem 0.5rem; border-radius: 999px; border: 1px solid var(--border); background: var(--surface, #fff); cursor: pointer; font-weight: 600; color: var(--text-muted); }
 .ts-pos-cell.on { background: #dcfce7; border-color: #86efac; color: #166534; }
+
+/* Mechanic Parts Grid: one row per car */
+.pb-grid th { white-space: nowrap; }
+.pb-grid > tbody > tr > td { vertical-align: top; border-top: 1px solid var(--border); padding-top: 0.6rem; padding-bottom: 0.6rem; }
+.pb-veh { min-width: 8.5rem; }
+.pb-reg { font-weight: 700; font-size: 1.05rem; color: inherit; text-decoration: none; white-space: nowrap; }
+.pb-reg:hover { text-decoration: underline; }
+.pb-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.pb-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.6rem; justify-content: space-between; }
+.pb-tasks li { justify-content: flex-start; }
+.pb-tasks li.done { color: var(--text-muted); }
+.pb-tick { display: inline-grid; place-items: center; width: 1rem; height: 1rem; border: 1.5px solid #a3a3a3; border-radius: 3px; font-size: 0.7rem; color: #166534; flex: 0 0 auto; }
+.pb-tasks li.done .pb-tick { border-color: #16a34a; background: #dcfce7; }
+.pb-unassigned { color: #b45309; font-weight: 600; font-size: 0.88rem; }
+.pb-ext { margin-left: 0.35rem; font-size: 0.68rem; font-weight: 600; text-transform: uppercase; padding: 0 0.35rem; border-radius: 4px; background: #fff3d6; color: #8a5a00; }
+.pb-grid .pb-list li:not(.done) { font-size: 0.92rem; }
