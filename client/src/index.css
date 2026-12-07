@@ -1408,3 +1408,6 @@ tr.lp-row:hover > td { background: #fafaf8; }
   .pb-overlay { z-index: 3000 !important; }
   .pb-grid > tbody > tr, .pb-grid > tbody > tr:hover, .pb-grid > tbody > tr > td { background: var(--surface, #fff) !important; }
 }
+.cf-portal .inv-mini { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; padding: 0.75rem 1rem !important; }
+.cf-portal .inv-mini-title { font-weight: 700; }
+.cf-portal .inv-mini .cf-pdf-locked { font-size: 0.82rem; }

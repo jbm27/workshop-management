@@ -438,6 +438,24 @@ function PortalTipSection({ token, job, till, onSent }) {
   );
 }
 
+/** Small "Invoice" line on the job page: number, total and the PDF download (or when it'll be available). */
+function InvoiceDownloadCard({ job, token }) {
+  const inv = job.invoice;
+  if (!inv || job.is_goodwill) return null;
+  return (
+    <section className="card inv-mini">
+      <div>
+        <div className="inv-mini-title">Invoice {inv.invoice_number}</div>
+        <div className="cf-muted">
+          {kes(inv.total)} inc VAT
+          {Number(inv.balance) > 0 ? ` · balance ${kes(inv.balance)}` : Number(inv.total) > 0 ? ' · paid ✓' : ''}
+        </div>
+      </div>
+      <PdfLink token={token} doc={inv} label="Download PDF" />
+    </section>
+  );
+}
+
 /* ---------- Job page: "How it's going" + "Work & costs" ---------- */
 
 const normDesc = (v) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -565,7 +583,6 @@ function WorkAndCosts({ job, token, allowApprove, onToggleApprove, onApproveAll,
       <section className="card wc-card" id="portal-quote">
         <div className="wc-h">
           <h2>Your invoice</h2>
-          {invoice && <PdfLink token={token} doc={invoice} label="Download PDF" />}
         </div>
         {invoice ? (
           <>
@@ -1621,6 +1638,8 @@ function PortalJobDetail() {
           onPaid={reload}
         />
       )}
+
+      <InvoiceDownloadCard job={job} token={token} />
 
       <PortalTipSection token={token} job={job} till={payload.payment_details?.mpesa_till} onSent={reload} />
 
