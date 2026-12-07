@@ -254,6 +254,7 @@ function portalJobPayload(job, { withTasks = false, withMileage = false } = {}) 
     completed_at: job.completed_at,
     due_date: job.due_date || null,
     vehicle_released_at: job.vehicle_released_at || null,
+    vehicle_id: job.vehicle_id,
     vehicle: {
       registration: job.registration,
       make: job.make,
@@ -295,6 +296,7 @@ function portalGoodwillJobPayload(job, { withTasks = false, withMileage = false 
     completed_at: job.completed_at,
     due_date: job.due_date || null,
     vehicle_released_at: job.vehicle_released_at || null,
+    vehicle_id: job.vehicle_id,
     vehicle: { registration: job.registration, make: job.make, model: job.model },
     is_goodwill: true,
     related_job:
@@ -362,6 +364,7 @@ customerPortalRouter.get('/:token/documents/:invoiceId', (req, res) => {
     customer: {
       id: customer.id,
       name: customer.name,
+      company_name: customer.company_name || null,
       email: customer.email,
       phone: customer.phone,
     },
@@ -511,6 +514,7 @@ customerPortalRouter.get('/:token/jobs/:jobId', (req, res) => {
     customer: {
       id: customer.id,
       name: customer.name,
+      company_name: customer.company_name || null,
       email: customer.email,
       phone: customer.phone,
     },
@@ -532,7 +536,16 @@ customerPortalRouter.get('/:token', (req, res) => {
     ORDER BY j.created_at DESC
   `).all(customer.id);
 
-  const resultJobs = jobs.map((job) => portalJobPayload(job));
+  // Cars in the workshop get tasks + line progress (for the progress bar on the home page);
+  // past visits get a one-line summary of the work done.
+  const ACTIVE = ['pending', 'in_progress', 'vehicle_released'];
+  const resultJobs = jobs.map((job) => {
+    const active = ACTIVE.includes(String(job.status));
+    const out = portalJobPayload(job, { withTasks: active });
+    if (!active) out.work = Number(job.is_repeat_job) === 1 ? [] : jobWorkSummary(job.id);
+    out.description = job.description || null;
+    return out;
+  });
 
   const standaloneDocs = db
     .prepare(`
@@ -556,10 +569,12 @@ customerPortalRouter.get('/:token', (req, res) => {
     customer: {
       id: customer.id,
       name: customer.name,
+      company_name: customer.company_name || null,
       email: customer.email,
       phone: customer.phone,
     },
     jobs: resultJobs,
+    payment_details: paymentDetails(),
     standalone_documents: standaloneDocs,
     vehicles: customerVehicles(customer.id).map((v) => {
       const vJobs = vehicleJobsForCustomer(v.id, customer.id);

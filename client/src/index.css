@@ -1301,3 +1301,51 @@ tr.lp-row:hover > td { background: #fafaf8; }
 .pb-ext { margin-left: 0.35rem; font-size: 0.68rem; font-weight: 600; text-transform: uppercase; padding: 0 0.35rem; border-radius: 4px; background: #fff3d6; color: #8a5a00; }
 .pb-grid .pb-list li:not(.done) { font-size: 0.92rem; }
 .pb-model { font-size: 0.85rem; color: var(--text-muted); margin-top: 0.1rem; }
+
+/* Portal home: "In the workshop now" cards + "Your vehicles" history */
+.cf-portal .hm-hello { margin: 0.6rem 0 0.2rem; font-size: 2rem; font-weight: 800; letter-spacing: -0.02em; }
+.cf-portal .hm-sub { color: #525252; margin: 0 0 1.2rem; }
+.cf-portal .hm-h { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #595959; margin: 1.5rem 0 0.7rem; display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.cf-portal .hm-h span { text-transform: none; letter-spacing: 0; font-weight: 500; color: #737373; font-size: 0.85rem; }
+.cf-portal .hm-live { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; }
+.cf-portal .hm-car { background: #fff; border: 1px solid #e5e5e5; border-radius: 14px; padding: 1.1rem 1.2rem; display: flex; flex-direction: column; gap: 0.7rem; }
+.cf-portal .hm-car-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.6rem; }
+.cf-portal .hm-plate { display: inline-block; border: 2px solid #111; border-radius: 6px; padding: 0.05rem 0.45rem; font-weight: 800; font-size: 1.1rem; letter-spacing: 0.03em; white-space: nowrap; background: #fff; color: #111; }
+.cf-portal .hm-model { color: #525252; font-size: 0.92rem; margin-top: 0.3rem; }
+.cf-portal .hm-pill { padding: 0.2rem 0.65rem; border-radius: 999px; font-size: 0.78rem; font-weight: 700; white-space: nowrap; }
+.cf-portal .hm-pill.prog { background: #fee2e2; color: #b91c1c; }
+.cf-portal .hm-pill.ready { background: #dcfce7; color: #166534; }
+.cf-portal .hm-meta { font-size: 0.85rem; color: #666; }
+.cf-portal .hm-bar { height: 8px; border-radius: 999px; background: #eee; overflow: hidden; }
+.cf-portal .hm-bar span { display: block; height: 100%; background: #111; border-radius: 999px; }
+.cf-portal .hm-next { border-radius: 10px; padding: 0.7rem 0.85rem; display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; font-size: 0.92rem; }
+.cf-portal .hm-next b { display: block; }
+.cf-portal .hm-next.warn { background: #fff8e6; border: 1px solid #f0c36d; }
+.cf-portal .hm-next.go { background: #f0fdf4; border: 1px solid #86efac; }
+.cf-portal .hm-next.calm { background: #fafaf8; border: 1px solid #eee; color: #525252; }
+.cf-portal .hm-btn { background: #111; color: #fff !important; border-radius: 999px; padding: 0.5rem 1rem; font-weight: 700; font-size: 0.88rem; white-space: nowrap; text-decoration: none; }
+.cf-portal .hm-link { font-size: 0.88rem; font-weight: 600; color: #111; text-decoration: underline; align-self: flex-start; }
+.cf-portal .hm-veh { background: #fff; border: 1px solid #e5e5e5; border-radius: 14px; margin-bottom: 0.6rem; overflow: hidden; }
+.cf-portal .hm-veh-head { width: 100%; display: flex; align-items: center; gap: 0.9rem; padding: 0.9rem 1.1rem; flex-wrap: wrap; background: none; border: 0; cursor: pointer; text-align: left; font: inherit; color: inherit; }
+.cf-portal .hm-veh-head .hm-model { margin: 0; flex: 1; min-width: 9rem; }
+.cf-portal .hm-veh-facts { font-size: 0.85rem; color: #666; }
+.cf-portal .hm-chev { font-size: 1rem; color: #111; }
+.cf-portal .hm-visits { border-top: 1px solid #eee; padding: 0.3rem 1.1rem 0.8rem; }
+.cf-portal .hm-visit { display: grid; grid-template-columns: 1fr auto auto; gap: 0.8rem; align-items: center; padding: 0.55rem 0; border-bottom: 1px solid #f1f1f1; font-size: 0.9rem; }
+.cf-portal .hm-visit:last-child { border-bottom: 0; }
+.cf-portal .hm-visit.cancelled { opacity: 0.6; }
+.cf-portal .hm-visit .dj { font-weight: 600; }
+.cf-portal .hm-visit .j { color: #737373; font-weight: 500; }
+.cf-portal .hm-visit .w { color: #525252; font-size: 0.88rem; margin-top: 0.1rem; }
+.cf-portal .hm-pdf { border: 1px solid #d4d4d4; border-radius: 999px; padding: 0.2rem 0.6rem; font-size: 0.78rem; font-weight: 600; white-space: nowrap; color: #111; text-decoration: none; }
+.cf-portal .hm-next-svc { background: #fafaf8; border: 1px solid #eee; border-radius: 10px; padding: 0.55rem 0.75rem; margin: 0.6rem 0 0.2rem; font-size: 0.86rem; display: flex; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; align-items: center; }
+.cf-portal .hm-next-svc .hm-link { margin: 0; }
+.cf-portal .hm-cancel { font-size: 0.85rem; color: #737373; text-decoration: underline; margin-top: 0.4rem; background: none; border: 0; padding: 0; cursor: pointer; }
+.cf-portal .hm-search { width: 100%; max-width: 26rem; margin-bottom: 0.7rem; padding: 0.6rem 0.8rem; border: 1px solid #d4d4d4; border-radius: 10px; font-size: 16px; }
+@media (max-width: 600px) {
+  .cf-portal .hm-hello { font-size: 1.6rem; }
+  .cf-portal .hm-visit { grid-template-columns: 1fr auto; }
+  .cf-portal .hm-visit .hm-pdf { grid-column: 2; }
+  .cf-portal .hm-visit b { font-size: 0.88rem; }
+}
+.cf-portal .hm-hello.long { font-size: 1.45rem; }
