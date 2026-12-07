@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAdmin } from '../auth/AdminContext';
 import { api } from '../api';
 import PartsBoard from '../components/PartsBoard';
+import { FEATURES } from '../utils/features';
 import { WeeklyReportModal, LogPositiveModal } from '../components/TeamStatsExtras';
 
 function kesWhole(n) {
@@ -382,8 +383,10 @@ export default function TeamStats() {
                 <th>Annual leave</th>
                 <th>Sick leave</th>
                 <th>Compassionate leave</th>
-                <th title="Tips from customers, confirmed in the period (split between the mechanics on the job)">Tips</th>
-                <th title="Praise logged, good customer ratings (4-5 stars) and tips in the period. Click to see them.">Positives</th>
+                {FEATURES.tips && (
+                  <th title="Tips from customers, confirmed in the period (split between the mechanics on the job)">Tips</th>
+                )}
+                <th title={`Praise logged and good customer ratings (4-5 stars)${FEATURES.tips ? ' and tips' : ''} in the period. Click to see them.`}>Positives</th>
                 <th title="Mistakes logged against this person in the period. Click the numbers to see them.">
                   Errors
                   <div className="ts-err-sub">minor · major</div>
@@ -394,12 +397,12 @@ export default function TeamStats() {
             <tbody>
               {loading && (
                 <tr>
-                  <td colSpan={15}>Loading…</td>
+                  <td colSpan={FEATURES.tips ? 15 : 14}>Loading…</td>
                 </tr>
               )}
               {!loading && data && data.members.length === 0 && (
                 <tr>
-                  <td colSpan={15} className="empty">
+                  <td colSpan={FEATURES.tips ? 15 : 14} className="empty">
                     No team members match the filters.
                   </td>
                 </tr>
@@ -432,7 +435,9 @@ export default function TeamStats() {
                     <td>
                       {Number(r.absent_hours_compassionate_leave || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}
                     </td>
-                    <td style={{ whiteSpace: 'nowrap' }}>{r.tips_total ? `KES ${Number(r.tips_total).toLocaleString()}` : '—'}</td>
+                    {FEATURES.tips && (
+                      <td style={{ whiteSpace: 'nowrap' }}>{r.tips_total ? `KES ${Number(r.tips_total).toLocaleString()}` : '—'}</td>
+                    )}
                     <td>
                       <button
                         type="button"

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { config } from '../config.js';
 import { db } from '../db.js';
 import { denyMechanics, hashPassword, newSessionToken, requireAdminAuth, requireAdminPermission, verifyPassword } from '../auth.js';
 import { getAverageLabourCostPerHour, setAverageLabourCostPerHour } from '../workshopSettings.js';
@@ -531,7 +532,7 @@ adminRouter.get('/team-stats/:id/positives', requireAdminPermission('can_view_st
              OR EXISTS (SELECT 1 FROM job_time_logs tl WHERE tl.job_id = j.id AND tl.admin_user_id = ?))`,
       )
       .all(from, to, uid, uid);
-    const tips = db
+    const tips = !config.features.tips ? [] : db
       .prepare(
         `SELECT t.job_id, 'tip' AS kind, t.reviewed_at AS at, a.amount, t.message, j.job_number, v.registration, v.make, v.model
          FROM job_tip_allocations a JOIN job_tips t ON t.id = a.tip_id JOIN jobs j ON j.id = t.job_id
@@ -757,7 +758,7 @@ adminRouter.get('/team-stats', requireAdminPermission('can_view_statistics_repor
         )
         .get(fromRaw, toRaw, uid, uid)?.n,
     ) || 0) +
-    (Number(
+    (!config.features.tips ? 0 : Number(
       db
         .prepare(
           `SELECT COUNT(*) AS n FROM job_tip_allocations a JOIN job_tips t ON t.id = a.tip_id
@@ -813,7 +814,7 @@ adminRouter.get('/team-stats', requireAdminPermission('can_view_statistics_repor
       absent_hours_total: Math.round((lAnnual + lSick + lCompassionate + Number.EPSILON) * 100) / 100,
       errors_minor: Number(errorsMap.get(id)?.minor || 0),
       errors_major: Number(errorsMap.get(id)?.major || 0),
-      tips_total: Math.round(tipsMap.get(id) || 0),
+      ...(config.features.tips ? { tips_total: Math.round(tipsMap.get(id) || 0) } : {}),
       positives_count: positivesCount(id),
     };
   });

@@ -518,7 +518,10 @@ customerPortalRouter.get('/:token/jobs/:jobId', (req, res) => {
       email: customer.email,
       phone: customer.phone,
     },
-    job: { ...portalJobPayload(job, { withTasks: true, withMileage: true }), tipping: portalTipInfo(job) },
+    job: {
+      ...portalJobPayload(job, { withTasks: true, withMileage: true }),
+      ...(config.features.tips ? { tipping: portalTipInfo(job) } : {}),
+    },
     quote_approval_allowed: jobAllowsQuoteApproval(job.status),
     payment_details: isRepeatJob(job) ? null : paymentDetails(),
   });
@@ -543,7 +546,7 @@ customerPortalRouter.get('/:token', (req, res) => {
     const active = ACTIVE.includes(String(job.status));
     const out = portalJobPayload(job, { withTasks: active });
     if (!active) out.work = Number(job.is_repeat_job) === 1 ? [] : jobWorkSummary(job.id);
-    else out.tipping = portalTipInfo(job);
+    else if (config.features.tips) out.tipping = portalTipInfo(job);
     out.description = job.description || null;
     return out;
   });
@@ -699,6 +702,7 @@ function portalTipInfo(job) {
  * Body: { amount, mpesa_code, message? }
  */
 customerPortalRouter.post('/:token/jobs/:jobId/tips', (req, res) => {
+  if (!config.features.tips) return res.status(404).json({ error: 'Tips are not available' });
   const customer = findCustomerByToken(req.params.token);
   if (!customer) return res.status(404).json({ error: 'Customer not found' });
   const job = db.prepare('SELECT * FROM jobs WHERE id = ? AND customer_id = ?').get(req.params.jobId, customer.id);

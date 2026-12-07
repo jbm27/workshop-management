@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import { FEATURES } from '../utils/features';
 
 const ymd = (d) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -81,8 +82,8 @@ export function WeeklyReportModal({ members, onClose }) {
             </select>
           </div>
           <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0 }}>
-            Each page shows hours, parts fitted, amount made, tips, errors, positives (including good customer ratings and tips)
-            and the vehicles they worked on.
+            Each page shows hours, parts fitted, amount made{FEATURES.tips ? ', tips' : ''}, errors, positives (including good
+            customer ratings{FEATURES.tips ? ' and tips' : ''}) and the vehicles they worked on.
           </p>
           {error && <p style={{ color: 'var(--danger)', marginBottom: 0 }}>{error}</p>}
         </div>

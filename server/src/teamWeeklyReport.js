@@ -1,6 +1,7 @@
 import PDFDocument from 'pdfkit';
 import { db } from './db.js';
 import { drawLetterheadLogo } from './workshopPdf.js';
+import { config } from './config.js';
 
 /**
  * Weekly team report: for each team member, over a date range (normally Monday to Sunday):
@@ -77,7 +78,7 @@ export function weeklyReportData(memberId, from, to) {
   const partsValue = partsFitted.reduce((t, p) => t + (Number(p.value) || 0), 0);
 
   // Tips confirmed this week
-  const tips = db
+  const tips = !config.features.tips ? [] : db
     .prepare(
       `SELECT a.amount, t.message, t.reviewed_at AS at, t.job_id FROM job_tip_allocations a JOIN job_tips t ON t.id = a.tip_id
        WHERE a.admin_user_id = ? AND t.status = 'confirmed' AND ${inRange('t.reviewed_at')} ORDER BY t.reviewed_at`,
@@ -214,7 +215,7 @@ function drawMemberPage(doc, d) {
     ['Hours logged', hrs(d.hours.total), `${hrs(d.hours.jobs)} jobs · ${hrs(d.hours.idle)} idle${d.hours.absent ? ` · ${hrs(d.hours.absent)} absent` : ''}`],
     ['Parts fitted', String(d.parts_fitted.length), kes(d.parts_value)],
     ['Amount made', kes(d.amount_made), `parts ${kes(d.parts_value)} + labour ${kes(d.labour_share)}`],
-    ['Tips', kes(d.tips_total), `${d.tips.length} tip${d.tips.length === 1 ? '' : 's'}`],
+    ...(config.features.tips ? [['Tips', kes(d.tips_total), `${d.tips.length} tip${d.tips.length === 1 ? '' : 's'}`]] : []),
     [
       'Errors',
       String(d.errors.length),

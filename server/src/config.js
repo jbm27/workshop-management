@@ -1,5 +1,13 @@
 export const config = {
   port: process.env.PORT || 3001,
+  /**
+   * Features that are built but switched off. Tips for mechanics (customer portal "Say thank you",
+   * office confirm, Team Stats / weekly report figures) are off until James decides what's needed.
+   * Turn on with FEATURE_TIPS=1 (and FEATURES.tips in client/src/utils/features.js).
+   */
+  features: {
+    tips: process.env.FEATURE_TIPS === '1',
+  },
   /** Base URL of this API (no trailing slash). Used for LPO verification QR links; set in production e.g. https://your-app.up.railway.app */
   publicBaseUrl: (() => {
     const raw = String(process.env.PUBLIC_BASE_URL || '').trim();

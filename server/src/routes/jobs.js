@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { config } from '../config.js';
 import { db } from '../db.js';
 import { requireAdminAuth, requireAdminPermission } from '../auth.js';
 import { allocateRepeatJobNumber } from '../repeatJobFamily.js';
@@ -187,7 +188,7 @@ function fullJob(jobId) {
        WHERE jm.job_id = ? ORDER BY au.display_name, au.username`,
     )
     .all(jobId);
-  const tips = db
+  const tips = !config.features.tips ? [] : db
     .prepare(
       `SELECT t.id, t.amount, t.mpesa_code, t.message, t.status, t.reject_reason, t.created_at, t.reviewed_at,
          COALESCE(au.display_name, au.username) AS reviewed_by,
@@ -387,6 +388,7 @@ jobsRouter.get('/for-time-log', requireAdminAuth, (req, res) => {
  * mechanics assigned to the job right now (any shillings left over go to the first). Body: { amount? }
  */
 jobsRouter.post('/:id/tips/:tipId/confirm', requireAdminPermission('can_record_invoice_payments'), (req, res) => {
+  if (!config.features.tips) return res.status(404).json({ error: 'Tips are switched off' });
   const tip = db.prepare('SELECT * FROM job_tips WHERE id = ? AND job_id = ?').get(req.params.tipId, req.params.id);
   if (!tip) return res.status(404).json({ error: 'Tip not found' });
   if (tip.status !== 'pending') return res.status(400).json({ error: `This tip was already ${tip.status}` });
@@ -410,6 +412,7 @@ jobsRouter.post('/:id/tips/:tipId/confirm', requireAdminPermission('can_record_i
 });
 
 jobsRouter.post('/:id/tips/:tipId/reject', requireAdminPermission('can_record_invoice_payments'), (req, res) => {
+  if (!config.features.tips) return res.status(404).json({ error: 'Tips are switched off' });
   const tip = db.prepare('SELECT * FROM job_tips WHERE id = ? AND job_id = ?').get(req.params.tipId, req.params.id);
   if (!tip) return res.status(404).json({ error: 'Tip not found' });
   if (tip.status !== 'pending') return res.status(400).json({ error: `This tip was already ${tip.status}` });
