@@ -94,6 +94,7 @@ export default function PartsBoard({ onClose }) {
                         <Link to={`/jobs/${v.job_id}`} className="pb-reg" title={`${v.job_number} · ${[v.make, v.model].filter(Boolean).join(' ')}`}>
                           {v.registration || v.job_number}
                         </Link>
+                        {(v.make || v.model) && <div className="pb-model">{[v.make, v.model].filter(Boolean).join(' ')}</div>}
                         <DaysInWorkshop since={v.created_at} />
                       </td>
                       <td>

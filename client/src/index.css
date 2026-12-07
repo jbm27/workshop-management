@@ -1300,3 +1300,4 @@ tr.lp-row:hover > td { background: #fafaf8; }
 .pb-unassigned { color: #b45309; font-weight: 600; font-size: 0.88rem; }
 .pb-ext { margin-left: 0.35rem; font-size: 0.68rem; font-weight: 600; text-transform: uppercase; padding: 0 0.35rem; border-radius: 4px; background: #fff3d6; color: #8a5a00; }
 .pb-grid .pb-list li:not(.done) { font-size: 0.92rem; }
+.pb-model { font-size: 0.85rem; color: var(--text-muted); margin-top: 0.1rem; }
