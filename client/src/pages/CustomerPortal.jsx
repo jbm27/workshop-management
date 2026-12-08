@@ -528,9 +528,14 @@ function WorkAndCosts({ job, token, allowApprove, onToggleApprove, onApproveAll,
   const released = isReleasedStatus(job.status);
   const qLines = (quote?.items || []).filter((i) => !isHeaderLine(i));
   const invLines = (invoice?.items || []).filter((i) => !isHeaderLine(i));
-  const pending = qLines.filter((q) => !isLabourLine(q) && !isQuoteLineApproved(q) && !isQuoteLineDeclined(q));
-  const declined = qLines.filter((q) => !isLabourLine(q) && isQuoteLineDeclined(q) && !isQuoteLineApproved(q));
-  const quoteDescs = new Set(qLines.map((q) => normDesc(q.description)));
+  // A quote line the workshop already put on the invoice shows once, under "being done", not here too.
+  const pending = quoteLinesAwaiting(quote, invoice);
+  const declined = qLines.filter(
+    (q) => !isLabourLine(q) && isQuoteLineDeclined(q) && !isQuoteLineApproved(q) && !quoteLineOnInvoice(q, invoice),
+  );
+  // Only quote lines the customer approved count as "approved"; an item the workshop put on the
+  // invoice before approval is shown under "Added by the workshop".
+  const quoteDescs = new Set(qLines.filter((q) => isQuoteLineApproved(q)).map((q) => normDesc(q.description)));
   const linkedQuoteIds = new Set(invLines.map((i) => i.quote_item_id).filter((v) => v != null).map(Number));
   const fromQuote = (i) => i.quote_item_id != null || quoteDescs.has(normDesc(i.description));
   const onInvoiceDescs = new Set(invLines.map((i) => normDesc(i.description)));
@@ -849,14 +854,36 @@ function isQuoteLineDeclined(line) {
 }
 
 /** Quote items the customer hasn't decided on yet (headers, the labour line and declined items don't count). */
-function quoteItemsAwaiting(quote) {
+/**
+ * True when the workshop has already put this quote line on the job invoice (staff can add an item
+ * before it's approved). It's then being done, so the customer isn't asked to approve it again.
+ * Matched the same way the server links them: by quote_item_id, or else by the same description.
+ */
+function quoteLineOnInvoice(line, invoice) {
+  const inv = (invoice?.items || []).filter((i) => !isHeaderLine(i));
+  if (inv.some((i) => i.quote_item_id != null && Number(i.quote_item_id) === Number(line.id))) return true;
+  const d = normDesc(line.description);
+  return !!d && inv.some((i) => normDesc(i.description) === d);
+}
+
+/** Quote lines still waiting for the customer's approval (not approved, declined or already on the invoice). */
+function quoteLinesAwaiting(quote, invoice = null) {
   return (quote?.items || []).filter(
-    (i) => !isHeaderLine(i) && !isLabourLine(i) && !isQuoteLineApproved(i) && !isQuoteLineDeclined(i),
-  ).length;
+    (i) =>
+      !isHeaderLine(i) &&
+      !isLabourLine(i) &&
+      !isQuoteLineApproved(i) &&
+      !isQuoteLineDeclined(i) &&
+      !quoteLineOnInvoice(i, invoice),
+  );
+}
+
+function quoteItemsAwaiting(quote, invoice = null) {
+  return quoteLinesAwaiting(quote, invoice).length;
 }
 
 function jobApprovalsNeeded(job) {
-  return QUOTE_APPROVAL_STATUSES.includes(job?.status) ? quoteItemsAwaiting(job?.quote) : 0;
+  return QUOTE_APPROVAL_STATUSES.includes(job?.status) ? quoteItemsAwaiting(job?.quote, job?.invoice) : 0;
 }
 
 /** Opens the quote drop-down and scrolls to it. */
@@ -982,8 +1009,7 @@ function LiveCarCard({ job, till }) {
   const summary = jobProgressSummary(job.invoice?.items, job.tasks || [], !!job.vehicle_tested_at);
   const percent = summary?.percent ?? (released ? 100 : 0);
   const approvals = jobApprovalsNeeded(job);
-  const awaitingNames = (job.quote?.items || [])
-    .filter((i) => !isHeaderLine(i) && !isLabourLine(i) && !isQuoteLineApproved(i) && !isQuoteLineDeclined(i))
+  const awaitingNames = quoteLinesAwaiting(job.quote, job.invoice)
     .map((i) => i.description)
     .filter(Boolean);
   const balance = Number(job.invoice?.balance) || 0;
