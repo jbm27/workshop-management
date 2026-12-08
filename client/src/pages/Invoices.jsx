@@ -298,7 +298,13 @@ export default function Invoices() {
                     <td>KES {Number(i.total || 0).toLocaleString()}</td>
                     <td>
                       {isInv ? (
-                        <span style={{ fontWeight: bal > 0 ? 600 : undefined }}>KES {bal.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}</span>
+                        bal < 0 ? (
+                          <span style={{ color: '#b45309', fontWeight: 600 }} title="Paid more than the total">
+                            Overpaid KES {Math.abs(bal).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
+                          </span>
+                        ) : (
+                          <span style={{ fontWeight: bal > 0 ? 600 : undefined }}>KES {bal.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}</span>
+                        )
                       ) : (
                         <span style={{ color: 'var(--text-muted)' }}>—</span>
                       )}

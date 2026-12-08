@@ -182,6 +182,59 @@ function buildQuotePortalMessage({ customerName, quoteNumber, jobNumber, vehicle
   );
   return lines.join('\n');
 }
+const MESSAGE_TITLES = { booked: 'Booked in', quote: 'Quote ready', ready: 'Ready for collection' };
+
+/** Kenyan number for wa.me: digits only, 07xx / 01xx -> 2547xx / 2541xx. Empty if unusable. */
+function whatsappNumber(phone) {
+  let d = String(phone || '').replace(/\D/g, '');
+  if (!d) return '';
+  if (d.startsWith('0')) d = `254${d.slice(1)}`;
+  else if (d.length === 9 && /^[17]/.test(d)) d = `254${d}`;
+  return d.length >= 11 ? d : '';
+}
+
+function whatsappLink(phone, text) {
+  const n = whatsappNumber(phone);
+  return `https://wa.me/${n}?text=${encodeURIComponent(text)}`;
+}
+
+function buildBookedInMessage({ customerName, jobNumber, vehicleLabel, dueDate, portalUrl }) {
+  const name = String(customerName || '').trim() || 'there';
+  const lines = [
+    `Hi ${name},`,
+    '',
+    `Thank you for bringing ${vehicleLabel ? `your ${vehicleLabel}` : 'your vehicle'} to Chequered Flag. It is booked in with us under job ${jobNumber || '—'}.`,
+  ];
+  if (dueDate) lines.push(`We expect it to be ready by ${dueDate}.`);
+  lines.push(
+    '',
+    'You can follow its progress, approve quotes and see your invoice here:',
+    String(portalUrl || ''),
+  );
+  lines.push('', 'Thank you.');
+  return lines.join('\n');
+}
+
+function buildReadyMessage({ customerName, jobNumber, vehicleLabel, invoiceNumber, totalFormatted, balanceFormatted, hasBalance, portalUrl }) {
+  const name = String(customerName || '').trim() || 'there';
+  const lines = [
+    `Hi ${name},`,
+    '',
+    `Good news: ${vehicleLabel ? `your ${vehicleLabel}` : 'your vehicle'} is ready for collection (job ${jobNumber || '—'}).`,
+  ];
+  if (invoiceNumber) {
+    lines.push('', `Invoice ${invoiceNumber}: total ${totalFormatted}${hasBalance ? `, balance to pay ${balanceFormatted}` : ' (paid, thank you)'}.`);
+  }
+  lines.push(
+    '',
+    hasBalance
+      ? 'You can view the invoice and pay by M-Pesa (till 211143) in your portal:'
+      : 'Your invoice and job details are in your portal:',
+    String(portalUrl || ''),
+  );
+  lines.push('', 'We are open Mon–Fri 8am–5pm and Sat 8am–1pm. Thank you.');
+  return lines.join('\n');
+}
 
 /**
  * "Next service due" for the job's vehicle. Shown to the customer in the portal with a "Book it" button.
@@ -1135,6 +1188,36 @@ export default function JobDetail() {
   };
 
   const [claimBusy, setClaimBusy] = useState(null);
+  const [tipBusy, setTipBusy] = useState(null);
+  const confirmTip = async (tip) => {
+    const names = (job?.assigned_mechanics || []).map((m) => m.display_name || m.username);
+    if (!names.length) return alert('Assign the mechanics who worked on this job first (Job details → Assigned mechanics), so the tip goes to them.');
+    const entered = window.prompt(
+      `Confirm tip ${tip.mpesa_code} after checking it on the M-Pesa statement.\nIt will be split equally between: ${names.join(', ')}.\n\nAmount received (KES):`,
+      String(tip.amount),
+    );
+    if (entered == null) return;
+    setTipBusy(tip.id);
+    try {
+      setJob(await api.jobs.confirmTip(job.id, tip.id, Number(entered)));
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setTipBusy(null);
+    }
+  };
+  const rejectTip = async (tip) => {
+    const reason = window.prompt(`Reject tip ${tip.mpesa_code}? The customer will see this reason:`, 'We could not find this payment on our M-Pesa statement.');
+    if (reason == null) return;
+    setTipBusy(tip.id);
+    try {
+      setJob(await api.jobs.rejectTip(job.id, tip.id, reason));
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setTipBusy(null);
+    }
+  };
   const confirmPortalClaim = async (claim) => {
     if (!invoice?.id || !canRecordInvoicePayments) return;
     const entered = window.prompt(
@@ -1336,33 +1419,60 @@ export default function JobDetail() {
   const invoiceBalance =
     invoiceTotals != null ? Math.round((invoiceTotals.total - invoicePaidTotal) * 100) / 100 : null;
 
-  const openSendQuoteModal = async () => {
-    if (!quote || !job) return;
+  /** Ready-written WhatsApp message with the portal link: kind = 'booked' | 'quote' | 'ready'. */
+  const openMessageModal = async (kind) => {
+    if (!job) return;
+    if (kind === 'quote' && !quote) return;
     const cid = job.customer_id;
     if (cid == null || !Number(cid)) {
       alert('This job has no bill-to customer. Set the customer on the job before sending a portal message.');
       return;
     }
     setSendQuoteCopied(false);
-    setSendQuoteModal({ phase: 'loading' });
+    setSendQuoteModal({ phase: 'loading', kind });
     try {
-      const { portal_url } = await api.customers.portalLink(Number(cid));
-      await api.jobs.recordQuotePrepared(id);
-      const vehicleLabel = [job.registration, job.make, job.model].filter(Boolean).join(' ');
-      const message = buildQuotePortalMessage({
-        customerName: job.customer_name,
-        quoteNumber: quote.invoice_number,
-        jobNumber: job.job_number,
-        vehicleLabel,
-        totalFormatted: formatKes(quoteTotals?.total ?? quote.total),
-        portalUrl: portal_url,
-      });
-      setSendQuoteModal({ phase: 'ready', message });
-      api.jobs.get(id).then(setJob).catch(() => {});
+      const link = await api.customers.portalLink(Number(cid));
+      const portalUrl = link.portal_url;
+      const vehicleLabel = [job.make, job.model].filter(Boolean).join(' ') + (job.registration ? ` (${job.registration})` : '');
+      let message;
+      if (kind === 'quote') {
+        await api.jobs.recordQuotePrepared(id);
+        message = buildQuotePortalMessage({
+          customerName: job.customer_name,
+          quoteNumber: quote.invoice_number,
+          jobNumber: job.job_number,
+          vehicleLabel: [job.registration, job.make, job.model].filter(Boolean).join(' '),
+          totalFormatted: formatKes(quoteTotals?.total ?? quote.total),
+          portalUrl,
+        });
+        api.jobs.get(id).then(setJob).catch(() => {});
+      } else if (kind === 'ready') {
+        const hasBalance = invoiceBalance != null && invoiceBalance > 0;
+        message = buildReadyMessage({
+          customerName: job.customer_name,
+          jobNumber: job.job_number,
+          vehicleLabel,
+          invoiceNumber: invoice?.invoice_number,
+          totalFormatted: formatKes(invoiceTotals?.total ?? invoice?.total ?? 0),
+          balanceFormatted: formatKes(invoiceBalance ?? 0),
+          hasBalance,
+          portalUrl,
+        });
+      } else {
+        message = buildBookedInMessage({
+          customerName: job.customer_name,
+          jobNumber: job.job_number,
+          vehicleLabel,
+          dueDate: job.due_date ? new Date(job.due_date).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }) : null,
+          portalUrl,
+        });
+      }
+      setSendQuoteModal({ phase: 'ready', kind, message, phone: job.customer_phone || '' });
     } catch (e) {
-      setSendQuoteModal({ phase: 'error', error: String(e?.message || 'Could not generate portal link.') });
+      setSendQuoteModal({ phase: 'error', kind, error: String(e?.message || 'Could not generate portal link.') });
     }
   };
+  const openSendQuoteModal = () => openMessageModal('quote');
 
   const copySendQuoteMessage = async () => {
     if (sendQuoteModal?.phase !== 'ready') return;
@@ -1668,6 +1778,31 @@ export default function JobDetail() {
         )}
       </div>
 
+      {!isMechanic && job.status !== 'cancelled' && (() => {
+        const hasQuoteLines = !!quote && (quote.items || []).some((it) => !isHeaderLine(it));
+        const released = job.status === 'vehicle_released' || job.status === 'completed';
+        const suggested = released ? 'ready' : hasQuoteLines && job.status === 'in_progress' ? 'quote' : 'booked';
+        const btn = (kind, label, enabled, why) => (
+          <button
+            type="button"
+            className={`btn msg-btn${suggested === kind && enabled ? ' primary' : ''}`}
+            disabled={!enabled}
+            title={enabled ? `Send the "${MESSAGE_TITLES[kind]}" message on WhatsApp` : why}
+            onClick={() => void openMessageModal(kind)}
+          >
+            {label}
+          </button>
+        );
+        return (
+          <div className="msg-bar">
+            <span className="msg-bar-label">Message customer on WhatsApp:</span>
+            {btn('booked', 'Booked in', true)}
+            {!isRepeatJob && btn('quote', 'Quote ready', hasQuoteLines && billingUnlocked, 'Add items to the quote first')}
+            {btn('ready', 'Ready for collection', released, 'Set the job to Vehicle released first')}
+          </div>
+        );
+      })()}
+
       {!isMechanic && !isRepeatJob && job.status !== 'completed' && job.status !== 'cancelled' && (() => {
         const releaseReasons =
           job.status !== 'vehicle_released'
@@ -1690,7 +1825,7 @@ export default function JobDetail() {
       {!isMechanic && sendQuoteModal && (
         <div className="modal-overlay" onClick={closeSendQuoteModal}>
           <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '520px' }}>
-            <header>Send quote to customer</header>
+            <header>Message customer · {MESSAGE_TITLES[sendQuoteModal.kind] || 'Quote ready'}</header>
             <div className="body">
               {sendQuoteModal.phase === 'loading' && (
                 <p style={{ margin: 0, color: 'var(--text-muted)' }}>Preparing message…</p>
@@ -1700,12 +1835,22 @@ export default function JobDetail() {
               )}
               {sendQuoteModal.phase === 'ready' && (
                 <>
-                  <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', marginTop: 0 }}>
-                    Copy the text below and paste it into WhatsApp (or SMS / email). It includes the customer portal link so they can view and approve the quote.
+                  <p style={{ fontSize: '0.9rem', marginTop: 0 }}>
+                    To: <strong>{job.customer_company_name || job.customer_name || 'customer'}</strong>{' '}
+                    {whatsappNumber(sendQuoteModal.phone) ? (
+                      <span style={{ color: 'var(--text-muted)' }}>· {sendQuoteModal.phone}</span>
+                    ) : (
+                      <span style={{ color: '#b45309' }}>
+                        · no mobile number on file. WhatsApp will ask you to choose the contact.
+                      </span>
+                    )}
+                  </p>
+                  <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: '0 0 0.5rem' }}>
+                    You can change the message before sending. It includes their portal link.
                   </p>
                   <textarea
-                    readOnly
                     value={sendQuoteModal.message}
+                    onChange={(e) => setSendQuoteModal((m) => ({ ...m, message: e.target.value }))}
                     rows={14}
                     onFocus={(e) => e.target.select()}
                     style={{
@@ -1729,9 +1874,20 @@ export default function JobDetail() {
             </div>
             <footer>
               {sendQuoteModal.phase === 'ready' ? (
-                <button type="button" className="btn primary" onClick={() => void copySendQuoteMessage()}>
-                  Copy to clipboard
-                </button>
+                <>
+                  <a
+                    className="btn primary wa-btn"
+                    href={whatsappLink(sendQuoteModal.phone, sendQuoteModal.message)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => window.setTimeout(closeSendQuoteModal, 300)}
+                  >
+                    Open in WhatsApp
+                  </a>
+                  <button type="button" className="btn" onClick={() => void copySendQuoteMessage()}>
+                    Copy text
+                  </button>
+                </>
               ) : null}
               <button type="button" className="btn" onClick={closeSendQuoteModal}>
                 {sendQuoteModal.phase === 'loading' ? 'Cancel' : 'Close'}
@@ -2987,6 +3143,39 @@ export default function JobDetail() {
                   <div style={{ fontSize: '1.05rem', fontWeight: 600 }}>{formatKes(invoiceBalance)}</div>
                 </div>
               </div>
+
+              {(job.tips || []).length > 0 && (
+                <div className="portal-claims job-tips">
+                  <div className="portal-claims-title">
+                    Tips from the customer for the mechanics (not part of the invoice)
+                  </div>
+                  {job.tips.map((t) => (
+                    <div key={t.id} className="portal-claim-row">
+                      <strong className="portal-claim-code">{t.mpesa_code}</strong>
+                      <span>{formatKes(t.amount)}</span>
+                      {t.message ? <span style={{ fontStyle: 'italic' }}>"{t.message}"</span> : null}
+                      {t.status === 'pending' ? (
+                        canRecordInvoicePayments ? (
+                          <span className="portal-claim-actions">
+                            <button type="button" className="btn primary" disabled={tipBusy === t.id} onClick={() => confirmTip(t)}>
+                              Confirm tip
+                            </button>
+                            <button type="button" className="btn" disabled={tipBusy === t.id} onClick={() => rejectTip(t)}>
+                              Reject
+                            </button>
+                          </span>
+                        ) : (
+                          <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Awaiting confirmation</span>
+                        )
+                      ) : t.status === 'confirmed' ? (
+                        <span style={{ color: 'var(--success)', fontSize: '0.85rem' }}>✓ Confirmed · {t.split || ''}</span>
+                      ) : (
+                        <span style={{ color: 'var(--danger)', fontSize: '0.85rem' }}>Rejected · {t.reject_reason}</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
 
               {(invoice?.payment_claims || []).some((c) => c.status === 'pending') && (
                 <div className="portal-claims">

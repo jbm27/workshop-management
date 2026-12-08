@@ -4,12 +4,12 @@ import { api } from '../api';
 import { testDriveComputedRows, handoverComputed, formatKmDelta } from '../utils/jobMileageFuel';
 import { enrichItemsWithSectionTotals, isHeaderLine } from '../utils/invoiceLineSections';
 import { partCanBeFitted, partFlagOn, visiblePartRows } from '../utils/portalJobProgress';
-import { invoiceLineNet } from '../utils/invoiceLineVat';
+import { invoiceLineNet, computeInvoiceTotalsFromLines } from '../utils/invoiceLineVat';
 import InvoiceTotalsSummary from '../components/InvoiceTotalsSummary';
 import { InvoiceLineSubtextView } from '../components/InvoiceLineSubtext';
 import { InvoiceLineDiscountView } from '../components/InvoiceLineDiscount';
 import { LineProgressToggle, LineProgressSteps, JobProgressBar, VehicleTestedTick } from '../components/LineProgress';
-import { isTrackableLine, formatStageDate } from '../utils/lineProgress';
+import { isTrackableLine, formatStageDate, jobProgressSummary } from '../utils/lineProgress';
 import {
   whatsappWithText,
   PHONE_TEL,
@@ -116,7 +116,8 @@ function PaymentDetails({ details, balance, reference }) {
  * Payments section for an invoice: "Paid in full" once settled; otherwise how to pay (M-Pesa till /
  * bank), a form for the M-Pesa confirmation code, the codes waiting for us to confirm, and the history.
  */
-function PortalPaySection({ token, invoice, details, onSubmitted }) {
+function PortalPaySection({ token, invoice, details, onSubmitted, compact = false }) {
+  const [showBank, setShowBank] = useState(false);
   const balance = Number(invoice?.balance) || 0;
   const claims = invoice?.payment_claims || [];
   const pending = claims.filter((c) => c.status === 'pending');
@@ -169,7 +170,7 @@ function PortalPaySection({ token, invoice, details, onSubmitted }) {
         </div>
       ) : (
         <>
-          <div className="cf-pay-summary">
+          {!compact && (<div className="cf-pay-summary">
             <div>
               <span className="cf-muted">Total</span>
               <strong>{kes(invoice.total)}</strong>
@@ -182,7 +183,7 @@ function PortalPaySection({ token, invoice, details, onSubmitted }) {
               <span className="cf-muted">Balance due</span>
               <strong>{kes(balance)}</strong>
             </div>
-          </div>
+          </div>)}
           {details?.mpesa_till && (
             <div className="cf-pay cf-mpesa">
               <div className="cf-pay-title">Pay with M-Pesa · Buy Goods and Services</div>
@@ -235,7 +236,18 @@ function PortalPaySection({ token, invoice, details, onSubmitted }) {
               )}
             </div>
           )}
-          <PaymentDetails details={details ? { ...details, mpesa_till: null } : null} balance={balance} reference={invoice.invoice_number} />
+          {compact ? (
+            <>
+              <button type="button" className="wc-deposit" onClick={() => setShowBank((v) => !v)} aria-expanded={showBank}>
+                {showBank ? 'Hide bank details' : 'Pay by bank transfer instead'}
+              </button>
+              {showBank && (
+                <PaymentDetails details={details ? { ...details, mpesa_till: null } : null} balance={balance} reference={invoice.invoice_number} />
+              )}
+            </>
+          ) : (
+            <PaymentDetails details={details ? { ...details, mpesa_till: null } : null} balance={balance} reference={invoice.invoice_number} />
+          )}
         </>
       )}
 
@@ -267,6 +279,453 @@ function PortalPaySection({ token, invoice, details, onSubmitted }) {
       <h4 className="cf-pay-history-title">Payment history</h4>
       <PaymentHistoryTable payments={invoice.payments} />
     </>
+  );
+}
+
+/** "Say thank you": the customer can tip the mechanics who worked on their car (M-Pesa, confirmed by the office). */
+function PortalTipSection({ token, job, till, onSent }) {
+  const tipping = job.tipping;
+  const [amount, setAmount] = useState('');
+  const [other, setOther] = useState(false);
+  const [code, setCode] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [sent, setSent] = useState(false);
+  if (!tipping || (!tipping.open && !(tipping.tips || []).length)) return null;
+  const names = tipping.mechanics || [];
+  const who = names.length > 1 ? `${names.slice(0, -1).join(', ')} & ${names[names.length - 1]}` : names[0] || 'our mechanics';
+  const confirmed = (tipping.tips || []).filter((t) => t.status === 'confirmed');
+  const pending = (tipping.tips || []).filter((t) => t.status === 'pending');
+  const rejected = (tipping.tips || []).filter((t) => t.status === 'rejected');
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setErr('');
+    const amt = Number(amount);
+    if (!(amt >= 10)) return setErr('Choose or enter the amount you sent.');
+    const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (clean.length !== 10) return setErr('The M-Pesa confirmation code is 10 letters and numbers, e.g. SKL7ABC123.');
+    setBusy(true);
+    try {
+      await api.customerPortal.sendTip(token, job.id, { amount: amt, mpesa_code: clean, message: message.trim() || undefined });
+      setSent(true);
+      setCode('');
+      setMessage('');
+      setAmount('');
+      setOther(false);
+      await onSent?.();
+    } catch (ex) {
+      setErr(ex.message || 'Could not send');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="card cf-tip" id="portal-tip">
+      <div className="cf-tip-head">
+        <span className="cf-tip-icon" aria-hidden="true">🙏</span>
+        <div>
+          <h3 className="cf-tip-title">Say thank you to {who}</h3>
+          <p className="cf-tip-lead">
+            Happy with the work? You can leave a tip for the {names.length > 1 ? 'mechanics' : 'mechanic'} who looked after your car.
+            Every shilling goes to {names.length > 1 ? 'them' : names[0] || 'them'}. Even a small tip means a lot.
+          </p>
+        </div>
+      </div>
+      {confirmed.length > 0 && (
+        <div className="cf-tip-thanks">
+          ✓ Thank you! {who} received your tip of{' '}
+          {kes(confirmed.reduce((t, x) => t + Number(x.amount || 0), 0))}.
+        </div>
+      )}
+      {tipping.open && (
+        <form className="cf-tip-form" onSubmit={submit}>
+          <div className="cf-tip-amounts" role="group" aria-label="Tip amount">
+            {[200, 500, 1000].map((a) => (
+              <button
+                key={a}
+                type="button"
+                className={`cf-tip-chip${!other && Number(amount) === a ? ' on' : ''}`}
+                onClick={() => {
+                  setOther(false);
+                  setAmount(String(a));
+                }}
+              >
+                KES {a.toLocaleString()}
+              </button>
+            ))}
+            <button
+              type="button"
+              className={`cf-tip-chip${other ? ' on' : ''}`}
+              onClick={() => {
+                setOther(true);
+                setAmount('');
+              }}
+            >
+              Other
+            </button>
+            {other && (
+              <input
+                type="number"
+                inputMode="numeric"
+                min="10"
+                className="cf-tip-other"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder="Amount (KES)"
+                aria-label="Tip amount in KES"
+                autoFocus
+              />
+            )}
+          </div>
+          <ol className="cf-mpesa-steps">
+            <li>
+              In M-Pesa choose <strong>Lipa na M-Pesa → Buy Goods</strong>, till <strong>{till || '211143'}</strong>
+              {amount ? <>, amount <strong>KES {Number(amount).toLocaleString()}</strong></> : null}.
+            </li>
+            <li>Enter the confirmation code from your SMS below.</li>
+          </ol>
+          <div className="cf-claim-form">
+            <label>
+              <span>M-Pesa confirmation code</span>
+              <input
+                value={code}
+                onChange={(e) => setCode(e.target.value.toUpperCase())}
+                placeholder="e.g. SKL7ABC123"
+                maxLength={14}
+                autoCapitalize="characters"
+                autoComplete="off"
+                spellCheck={false}
+                aria-label="M-Pesa confirmation code for the tip"
+              />
+            </label>
+            <label>
+              <span>Message (optional)</span>
+              <input value={message} onChange={(e) => setMessage(e.target.value)} placeholder="e.g. Thanks for the quick fix!" maxLength={300} />
+            </label>
+            <button type="submit" className="btn primary" disabled={busy}>
+              {busy ? 'Sending…' : 'Send tip'}
+            </button>
+          </div>
+          {err && <div className="cf-claim-err">{err}</div>}
+          {sent && <div className="cf-claim-ok">Thank you! We'll pass it on to {who} as soon as we've confirmed it.</div>}
+        </form>
+      )}
+      {(pending.length > 0 || rejected.length > 0) && (
+        <ul className="cf-claims">
+          {pending.map((t) => (
+            <li key={t.id} className="cf-claim cf-claim-pending">
+              <span className="cf-claim-status">⏳ Tip awaiting confirmation</span>
+              <span>
+                M-Pesa <strong>{t.mpesa_code}</strong> · {kes(t.amount)}
+              </span>
+            </li>
+          ))}
+          {rejected.map((t) => (
+            <li key={t.id} className="cf-claim cf-claim-rejected">
+              <span className="cf-claim-status">✕ Tip not matched</span>
+              <span>
+                M-Pesa <strong>{t.mpesa_code}</strong> · {kes(t.amount)}
+              </span>
+              <span className="cf-muted">{t.reject_reason}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** Small "Invoice" line on the job page: number, total and the PDF download (or when it'll be available). */
+function InvoiceDownloadCard({ job, token }) {
+  const inv = job.invoice;
+  if (!inv || job.is_goodwill) return null;
+  return (
+    <section className="card inv-mini">
+      <div>
+        <div className="inv-mini-title">Invoice {inv.invoice_number}</div>
+        <div className="cf-muted">
+          {kes(inv.total)} inc VAT
+          {Number(inv.balance) > 0 ? ` · balance ${kes(inv.balance)}` : Number(inv.total) > 0 ? ' · paid ✓' : ''}
+        </div>
+      </div>
+      <PdfLink token={token} doc={inv} label="Download PDF" />
+    </section>
+  );
+}
+
+/* ---------- Job page: "How it's going" + "Work & costs" ---------- */
+
+const normDesc = (v) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+const isReleasedStatus = (st) => st === 'vehicle_released' || st === 'completed';
+
+/** Progress bar with the job's tasks inside it (replaces the separate Tasks section). */
+function HowItsGoing({ job }) {
+  const tasks = job.tasks || [];
+  const summary = jobProgressSummary(job.invoice?.items, tasks, !!job.vehicle_tested_at);
+  if (!summary && !tasks.length) return null;
+  const done = isReleasedStatus(job.status);
+  const percent = summary?.percent ?? 0;
+  const tasksDone = tasks.filter(isTaskCompleted).length;
+  const bits = [];
+  if (summary?.lines) bits.push(`${summary.complete} of ${summary.lines} item${summary.lines === 1 ? '' : 's'} done`);
+  bits.push(job.vehicle_tested_at ? `tested ${formatPortalDate(job.vehicle_tested_at)} ✓` : 'not yet tested');
+  return (
+    <section className="card wc-card">
+      <div className="wc-h">
+        <h2>{done ? 'How it went' : "How it's going"}</h2>
+        {tasks.length > 0 && (
+          <span className="cf-muted">
+            {tasksDone} of {tasks.length} task{tasks.length === 1 ? '' : 's'} done
+          </span>
+        )}
+      </div>
+      <div className="wc-bar">
+        <span style={{ width: `${percent}%`, background: percent >= 100 ? '#16a34a' : undefined }} />
+      </div>
+      <div className="cf-muted wc-bar-sub">
+        {percent}% · {bits.join(' · ')}
+      </div>
+      {tasks.length > 0 && (
+        <ul className="wc-tasks">
+          {tasks.map((t) => {
+            const d = isTaskCompleted(t);
+            return (
+              <li key={t.id} className={d ? 'done' : undefined}>
+                <span className="wc-tick" aria-hidden="true">{d ? '✓' : ''}</span>
+                {t.description}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** Where an approved / workshop line is up to, in one short label. */
+function lineStatusPill(item) {
+  const st = item?.progress?.stages;
+  if (!st) return null;
+  if (st.fitted?.done) return <span className="wc-pill f">✓ Fitted</span>;
+  if (st.received?.done) return <span className="wc-pill r">Parts arrived · fitting</span>;
+  if (st.lpo_issued?.done) return <span className="wc-pill w">Waiting for parts</span>;
+  return <span className="wc-pill x">To do</span>;
+}
+
+/**
+ * One list of the work and one total, instead of separate Quote / Invoice / Payments sections.
+ * While the car is in: needs approval / approved, being done / added by the workshop / declined, with
+ * "Total so far". Once it's released: the final invoice with PDF and M-Pesa payment.
+ */
+function WorkAndCosts({ job, token, allowApprove, onToggleApprove, onApproveAll, paymentDetails, onPaid }) {
+  const [showDeposit, setShowDeposit] = useState(false);
+  const quote = job.quote;
+  const invoice = job.invoice;
+  if (!quote && !invoice) return null;
+  const released = isReleasedStatus(job.status);
+  const qLines = (quote?.items || []).filter((i) => !isHeaderLine(i));
+  const invLines = (invoice?.items || []).filter((i) => !isHeaderLine(i));
+  const pending = qLines.filter((q) => !isLabourLine(q) && !isQuoteLineApproved(q) && !isQuoteLineDeclined(q));
+  const declined = qLines.filter((q) => !isLabourLine(q) && isQuoteLineDeclined(q) && !isQuoteLineApproved(q));
+  const quoteDescs = new Set(qLines.map((q) => normDesc(q.description)));
+  const linkedQuoteIds = new Set(invLines.map((i) => i.quote_item_id).filter((v) => v != null).map(Number));
+  const fromQuote = (i) => i.quote_item_id != null || quoteDescs.has(normDesc(i.description));
+  const onInvoiceDescs = new Set(invLines.map((i) => normDesc(i.description)));
+  const approvedNotYetOnInvoice = qLines.filter(
+    (q) =>
+      isQuoteLineApproved(q) &&
+      (invoice ? !linkedQuoteIds.has(Number(q.id)) && !onInvoiceDescs.has(normDesc(q.description)) && !(isLabourLine(q)) : true),
+  );
+  const approvedRows = [...invLines.filter((i) => isLabourLine(i) || fromQuote(i)), ...approvedNotYetOnInvoice];
+  const notYetIds = new Set(approvedNotYetOnInvoice.map((q) => q.id));
+  const workshopRows = invLines.filter((i) => !isLabourLine(i) && !fromQuote(i));
+  const totals = invoice
+    ? { total: Number(invoice.total) || 0, tax: Number(invoice.tax_amount) || 0 }
+    : (() => {
+        const t = computeInvoiceTotalsFromLines(approvedRows);
+        return { total: Number(t.total) || 0, tax: Number(t.tax_amount ?? t.tax) || 0 };
+      })();
+  const pendingTotal = Number(computeInvoiceTotalsFromLines(pending).total) || 0;
+  const balance = Number(invoice?.balance) || 0;
+
+  const row = (it, extra) => (
+    <div key={`${it.invoice_id || 'q'}-${it.id}`} className={`wc-row${extra?.declined ? ' dec' : ''}`}>
+      <div>
+        <div className="wc-n">{isLabourLine(it) ? 'Labour' : it.description}</div>
+        {it.subtext && !isLabourLine(it) ? <div className="wc-s">{it.subtext}</div> : null}
+        {extra?.sub ? <div className="wc-s">{extra.sub}</div> : null}
+        {extra?.pill}
+      </div>
+      <div className="wc-p">{kes(invoiceLineNet(it))}</div>
+      {extra?.buttons ? <div className="wc-btns">{extra.buttons}</div> : null}
+    </div>
+  );
+  const approveBtn = (it, label = 'Approve') => (
+    <button
+      type="button"
+      className="btn primary cf-btn-sm"
+      onClick={() => {
+        if (!window.confirm(`Approve "${it.description}"? Once approved it can't be changed here.`)) return;
+        onToggleApprove(quote.id, it.id, true);
+      }}
+    >
+      {label}
+    </button>
+  );
+
+  /* ----- Once the car is ready: the final invoice ----- */
+  if (released) {
+    const notIncluded = [...pending, ...declined].map((q) => q.description);
+    return (
+      <section className="card wc-card" id="portal-quote">
+        <div className="wc-h">
+          <h2>Your invoice</h2>
+        </div>
+        {invoice ? (
+          <>
+            <div className="cf-muted">{invoice.invoice_number} · prices ex VAT</div>
+            {invLines.map((it) => row(it, { sub: !isLabourLine(it) && !fromQuote(it) ? 'Added by the workshop' : null }))}
+            <div className="wc-tot">
+              <span>
+                Total <span className="cf-muted">(includes VAT {kes(totals.tax)})</span>
+              </span>
+              <b>{kes(totals.total)}</b>
+            </div>
+            {balance > 0 && (
+              <p className="wc-balance">
+                {Number(invoice.amount_paid) > 0 ? <>Paid {kes(invoice.amount_paid)} · </> : null}
+                <b>Balance to pay {kes(balance)}</b>
+              </p>
+            )}
+            {notIncluded.length > 0 && (
+              <p className="wc-note">Not included: {notIncluded.join(', ')} (you didn't approve {notIncluded.length === 1 ? 'it' : 'them'}).</p>
+            )}
+            <div className="wc-pay">
+              <PortalPaySection token={token} invoice={invoice} details={paymentDetails} onSubmitted={onPaid} compact />
+            </div>
+          </>
+        ) : (
+          <p className="cf-muted">Your invoice is being prepared.</p>
+        )}
+      </section>
+    );
+  }
+
+  /* ----- While the car is in ----- */
+  return (
+    <section className="card wc-card" id="portal-quote">
+      <div className="wc-h">
+        <h2>Work &amp; costs</h2>
+        <span className="cf-muted">prices ex VAT</span>
+      </div>
+
+      {allowApprove && pending.length > 0 && (
+        <div className="wc-grp need">
+          <div className="wc-grp-h">⚠ Needs your approval ({pending.length})</div>
+          {pending.map((it) =>
+            row(it, {
+              buttons: (
+                <>
+                  {approveBtn(it)}
+                  <button
+                    type="button"
+                    className="btn cf-btn-sm cf-decline-btn"
+                    onClick={() => {
+                      if (!window.confirm(`Decline "${it.description}"? We won't go ahead with it. You can change your mind later.`)) return;
+                      onToggleApprove(quote.id, it.id, false);
+                    }}
+                  >
+                    Decline
+                  </button>
+                </>
+              ),
+            }),
+          )}
+          {pending.length >= 2 && (
+            <button
+              type="button"
+              className="btn primary"
+              style={{ marginTop: '0.5rem' }}
+              onClick={() => {
+                if (!window.confirm(`Approve all ${pending.length} items? Once approved they can't be changed here.`)) return;
+                onApproveAll(quote.id);
+              }}
+            >
+              Approve all {pending.length}
+            </button>
+          )}
+        </div>
+      )}
+
+      {approvedRows.length > 0 && (
+        <div className="wc-grp">
+          <div className="wc-grp-h">Approved · being done ({approvedRows.length})</div>
+          {approvedRows.map((it) =>
+            row(it, {
+              pill: isLabourLine(it) ? null : notYetIds.has(it.id) ? <span className="wc-pill x">Approved</span> : lineStatusPill(it),
+            }),
+          )}
+        </div>
+      )}
+
+      {workshopRows.length > 0 && (
+        <div className="wc-grp">
+          <div className="wc-grp-h">Added by the workshop ({workshopRows.length})</div>
+          {workshopRows.map((it) => row(it, { sub: 'Small item added while working on your car', pill: lineStatusPill(it) }))}
+        </div>
+      )}
+
+      {declined.length > 0 && (
+        <div className="wc-grp">
+          <div className="wc-grp-h">You declined ({declined.length})</div>
+          {declined.map((it) =>
+            row(it, {
+              declined: true,
+              sub: allowApprove ? 'You can still approve it' : null,
+              buttons: allowApprove ? approveBtn(it, 'Approve after all') : null,
+            }),
+          )}
+        </div>
+      )}
+
+      {approvedRows.length === 0 && workshopRows.length === 0 && pending.length === 0 && (
+        <p className="cf-muted">We're preparing the list of work. It will appear here.</p>
+      )}
+
+      <div className="wc-tot">
+        <span>
+          Total so far <span className="cf-muted">inc VAT</span>
+        </span>
+        <b>{kes(totals.total)}</b>
+      </div>
+      {allowApprove && pending.length > 0 && (
+        <p className="wc-note">
+          If you approve the {pending.length === 1 ? 'item' : `${pending.length} items`} above, the total becomes{' '}
+          <b>{kes(totals.total + pendingTotal)}</b>. Your final invoice appears here when the car is ready.
+        </p>
+      )}
+      {invoice && Number(invoice.amount_paid) > 0 && (
+        <p className="wc-note">
+          Paid so far {kes(invoice.amount_paid)}
+          {balance > 0 ? ` · balance ${kes(balance)}` : ''}
+        </p>
+      )}
+      {invoice && balance > 0 && (
+        <>
+          <button type="button" className="wc-deposit" onClick={() => setShowDeposit((v) => !v)} aria-expanded={showDeposit}>
+            {showDeposit ? 'Hide payment details' : 'Pay a deposit by M-Pesa'}
+          </button>
+          {showDeposit && (
+            <div className="wc-pay">
+              <PortalPaySection token={token} invoice={invoice} details={paymentDetails} onSubmitted={onPaid} compact />
+            </div>
+          )}
+        </>
+      )}
+    </section>
   );
 }
 
@@ -381,7 +840,8 @@ function InProgressStrip({ job }) {
 }
 
 /** Job statuses where the customer can still approve quote items (same rule as the server). */
-const QUOTE_APPROVAL_STATUSES = ['pending', 'in_progress', 'vehicle_released'];
+// Approval only while the car is being worked on; once it's released the quote is closed.
+const QUOTE_APPROVAL_STATUSES = ['pending', 'in_progress'];
 
 /** Quote items still waiting for the customer (headers and the labour line don't count). */
 function isQuoteLineDeclined(line) {
@@ -496,12 +956,224 @@ export default function CustomerPortal() {
   );
 }
 
+/** Opening-hours hint for collecting today: Mon–Fri 8–5, Sat 8–1, Sun closed. */
+function collectionHoursToday() {
+  const now = new Date();
+  const d = now.getDay();
+  const h = now.getHours() + now.getMinutes() / 60;
+  if (d === 0) return "We're closed today (Sunday). Open tomorrow from 8am";
+  const close = d === 6 ? 13 : 17;
+  if (h < 8) return `We open today at 8am, until ${d === 6 ? '1pm' : '5pm'}`;
+  if (h < close) return `We're open today until ${d === 6 ? '1pm' : '5pm'}`;
+  return d === 6 ? "We've closed for today. Open Monday from 8am" : "We've closed for today. Open tomorrow from 8am";
+}
+
+const ACTIVE_STATUSES = ['pending', 'in_progress', 'vehicle_released'];
+
+function monthYear(iso) {
+  if (!iso) return '';
+  const d = new Date(String(iso).replace(' ', 'T'));
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+}
+
+/** "In the workshop now": one card per car that's in, with progress and the one thing needed next. */
+function LiveCarCard({ job, till }) {
+  const released = job.status === 'vehicle_released';
+  const summary = jobProgressSummary(job.invoice?.items, job.tasks || [], !!job.vehicle_tested_at);
+  const percent = summary?.percent ?? (released ? 100 : 0);
+  const approvals = jobApprovalsNeeded(job);
+  const awaitingNames = (job.quote?.items || [])
+    .filter((i) => !isHeaderLine(i) && !isLabourLine(i) && !isQuoteLineApproved(i) && !isQuoteLineDeclined(i))
+    .map((i) => i.description)
+    .filter(Boolean);
+  const balance = Number(job.invoice?.balance) || 0;
+  const car = [job.vehicle?.make, job.vehicle?.model].filter(Boolean).join(' ');
+  const bits = [];
+  if (summary?.lines) bits.push(`${summary.complete} of ${summary.lines} item${summary.lines === 1 ? '' : 's'} done`);
+  if (summary?.tasks) bits.push(`${summary.tasksDone} of ${summary.tasks} task${summary.tasks === 1 ? '' : 's'} done`);
+
+  let next;
+  if (approvals > 0) {
+    next = (
+      <div className="hm-next warn">
+        <div>
+          <b>
+            {approvals} item{approvals === 1 ? ' needs' : 's need'} your approval
+          </b>
+          {awaitingNames.slice(0, 3).join(', ')}
+          {awaitingNames.length > 3 ? ` and ${awaitingNames.length - 3} more` : ''}
+        </div>
+        <Link className="hm-btn" to={`job/${job.id}`}>
+          Review quote →
+        </Link>
+      </div>
+    );
+  } else if (released && balance > 0 && !job.is_goodwill) {
+    next = (
+      <div className="hm-next go">
+        <div>
+          <b>Balance {kes(balance)}</b>
+          Pay by M-Pesa (till {till || '211143'}) before you collect
+        </div>
+        <Link className="hm-btn" to={`job/${job.id}`}>
+          Pay now →
+        </Link>
+      </div>
+    );
+  } else if (released) {
+    next = (
+      <div className="hm-next go">
+        <div>
+          <b>{job.is_goodwill ? 'Ready to collect, no charge' : 'Paid, ready to collect'}</b>
+          Thank you. See you soon.
+        </div>
+      </div>
+    );
+  } else {
+    next = (
+      <div className="hm-next calm">
+        <div>
+          <b>Nothing needed from you right now</b>
+          We'll message you when it's ready.
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="hm-car">
+      <div className="hm-car-top">
+        <div>
+          <span className="hm-plate">{job.vehicle?.registration || job.job_number}</span>
+          {car && <div className="hm-model">{car}</div>}
+        </div>
+        <span className={`hm-pill ${released ? 'ready' : 'prog'}`}>{released ? 'Ready for collection' : 'In progress'}</span>
+      </div>
+      <div className="hm-meta">
+        In since {formatPortalDate(job.created_at)}
+        {!released && job.due_date ? (
+          <>
+            {' '}
+            · expected ready <b>{formatDueDate(job.due_date)}</b>
+          </>
+        ) : null}
+        {job.vehicle_tested_at ? ' · tested ✓' : ''}
+        {job.is_goodwill ? ' · goodwill visit, no charge' : ''}
+      </div>
+      <div>
+        <div className="hm-bar">
+          <span style={{ width: `${percent}%`, background: percent >= 100 ? '#16a34a' : undefined }} />
+        </div>
+        <div className="hm-meta" style={{ marginTop: '0.3rem' }}>
+          {percent}%{bits.length ? ` · ${bits.join(' · ')}` : percent >= 100 ? ' · all work done' : ''}
+        </div>
+      </div>
+      {next}
+      {released && <div className="hm-meta">{collectionHoursToday()} · Ngong Road, Karen</div>}
+      {job.tipping?.open && !(job.tipping.tips || []).some((t) => t.status !== 'rejected') && (
+        <Link className="hm-tip-link" to={`job/${job.id}#portal-tip`}>
+          🙏 Say thank you to {job.tipping.mechanics.length > 1
+            ? `${job.tipping.mechanics.slice(0, -1).join(', ')} & ${job.tipping.mechanics[job.tipping.mechanics.length - 1]}`
+            : job.tipping.mechanics[0]} with a tip →
+        </Link>
+      )}
+      <Link className="hm-link" to={`job/${job.id}`}>
+        Open job {job.job_number}
+      </Link>
+    </div>
+  );
+}
+
+/** "Your vehicles": one line per number plate; opens to next service and past visits (cancelled ones tucked away). */
+function VehicleHistoryRow({ vehicle, jobs, token, defaultOpen }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const [showCancelled, setShowCancelled] = useState(false);
+  const past = jobs
+    .filter((j) => !ACTIVE_STATUSES.includes(j.status) && j.status !== 'cancelled')
+    .sort((a, b) => String(b.completed_at || b.created_at).localeCompare(String(a.completed_at || a.created_at)));
+  const cancelled = jobs.filter((j) => j.status === 'cancelled');
+  const due = serviceDueLabel(vehicle.next_service);
+  const lastIn = past[0]?.completed_at || past[0]?.created_at;
+  const car = [vehicle.make, vehicle.model, vehicle.year].filter(Boolean).join(' ');
+  const visitRow = (j) => {
+    const work = (j.work && j.work.length ? j.work.slice(0, 3).join(', ') : j.description) || jobStatusLabel(j.status);
+    return (
+      <div key={j.id} className={`hm-visit${j.status === 'cancelled' ? ' cancelled' : ''}`}>
+        <div>
+          <div className="dj">
+            {formatPortalDate(j.completed_at || j.created_at)} ·{' '}
+            <Link className="j" to={`job/${j.id}`}>
+              {j.job_number}
+            </Link>
+            {j.status === 'cancelled' ? <span className="j"> · cancelled</span> : null}
+            {j.is_goodwill ? <span className="j"> · goodwill</span> : null}
+          </div>
+          <div className="w">{work}</div>
+        </div>
+        <b>{j.invoice && !j.is_goodwill ? kes(j.invoice.total) : ''}</b>
+        {j.invoice && j.invoice.pdf_available !== false && !j.is_goodwill ? (
+          <a className="hm-pdf" href={api.customerPortal.documentPdfUrl(token, j.invoice.id)} target="_blank" rel="noopener noreferrer">
+            ⤓ PDF
+          </a>
+        ) : (
+          <span />
+        )}
+      </div>
+    );
+  };
+  return (
+    <div className="hm-veh">
+      <button type="button" className="hm-veh-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <span className="hm-plate">{vehicle.registration || '—'}</span>
+        <span className="hm-model">{car}</span>
+        <span className="hm-veh-facts">
+          {past.length > 0
+            ? `${past.length} visit${past.length === 1 ? '' : 's'}${lastIn ? ` · last in ${monthYear(lastIn)}` : ''}`
+            : jobs.some((j) => ACTIVE_STATUSES.includes(j.status))
+              ? 'In the workshop now'
+              : 'No past visits yet'}
+        </span>
+        <span className="hm-chev" aria-hidden="true">
+          {open ? '▴' : '▾'}
+        </span>
+      </button>
+      {open && (
+        <div className="hm-visits">
+          <div className="hm-next-svc">
+            <span>
+              {due ? (
+                <>
+                  Next service due: <b>{due}</b>
+                  {vehicle.next_service?.estimated && <span className="cf-est"> (estimate)</span>}
+                </>
+              ) : (
+                'Next service: ask us'
+              )}
+            </span>
+            <a className="hm-link" href={bookServiceLink(vehicle, vehicle.next_service)} target="_blank" rel="noopener noreferrer">
+              Book service
+            </a>
+          </div>
+          {past.length === 0 && <p className="cf-muted" style={{ margin: '0.5rem 0' }}>No past visits yet.</p>}
+          {past.map(visitRow)}
+          {cancelled.length > 0 && !showCancelled && (
+            <button type="button" className="hm-cancel" onClick={() => setShowCancelled(true)}>
+              Show {cancelled.length} cancelled job{cancelled.length === 1 ? '' : 's'}
+            </button>
+          )}
+          {showCancelled && cancelled.map(visitRow)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function PortalJobsList() {
   const { token } = useParams();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [portalSearch, setPortalSearch] = useState('');
+  const [plateSearch, setPlateSearch] = useState('');
 
   useEffect(() => {
     if (!token) return;
@@ -519,275 +1191,103 @@ function PortalJobsList() {
   if (loading) return <div className="page-title">Loading…</div>;
   if (error || !data) return <div className="page-title">Link not found or expired.</div>;
 
-  const { customer, jobs, standalone_documents: standaloneDocs = [], vehicles = [] } = data;
-  const jobsNeedingApproval = jobs.filter((j) => jobApprovalsNeeded(j) > 0);
-  const q = portalSearch.trim().toLowerCase();
-  const filteredJobs = !q
-    ? jobs
-    : jobs.filter((job) => {
-        const hay = [
-          job.job_number,
-          job.vehicle?.registration,
-          job.vehicle?.make,
-          job.vehicle?.model,
-          jobStatusLabel(job.status),
-          formatPortalDate(job.created_at),
-          formatPortalDate(job.completed_at),
-          job.quote?.total != null ? String(job.quote.total) : '',
-          job.quote?.invoice_number,
-          job.invoice?.total != null ? String(job.invoice.total) : '',
-          job.invoice?.invoice_number,
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
-        return hay.includes(q);
-      });
-
-  const filteredStandalone = !q
-    ? standaloneDocs
-    : standaloneDocs.filter((d) => {
-        const hay = [
-          d.invoice_number,
-          d.type,
-          d.status,
-          formatPortalDate(d.created_at),
-          d.total != null ? String(d.total) : '',
-          d.registration,
-          d.make,
-          d.model,
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
-        return hay.includes(q);
-      });
+  const { customer, jobs = [], standalone_documents: standaloneDocs = [], vehicles = [] } = data;
+  // Company accounts: greet by company name; people: by first name.
+  const greetName = String(customer.company_name || '').trim() || String(customer.name || '').trim().split(/\s+/)[0] || 'there';
+  const active = jobs
+    .filter((j) => ACTIVE_STATUSES.includes(j.status))
+    .sort((a, b) => (jobApprovalsNeeded(b) > 0) - (jobApprovalsNeeded(a) > 0) || String(a.created_at).localeCompare(String(b.created_at)));
+  // Group jobs by vehicle (by id, falling back to registration)
+  const jobsFor = (v) =>
+    jobs.filter((j) => (j.vehicle_id != null ? Number(j.vehicle_id) === Number(v.id) : j.vehicle?.registration === v.registration));
+  const knownVehicleIds = new Set(vehicles.map((v) => Number(v.id)));
+  const orphanJobs = jobs.filter((j) => j.vehicle_id != null && !knownVehicleIds.has(Number(j.vehicle_id)));
+  const allVehicles = [
+    ...vehicles,
+    ...[...new Map(orphanJobs.map((j) => [j.vehicle_id, { id: j.vehicle_id, registration: j.vehicle?.registration, make: j.vehicle?.make, model: j.vehicle?.model }])).values()],
+  ];
+  const q = plateSearch.trim().toLowerCase().replace(/\s+/g, '');
+  const shownVehicles = !q
+    ? allVehicles
+    : allVehicles.filter((v) => [v.registration, v.make, v.model].filter(Boolean).join(' ').toLowerCase().replace(/\s+/g, '').includes(q));
 
   return (
-    <div className="customer-portal cf-compact">
-      <div className="cf-eyebrow">Customer portal · Karen, Nairobi</div>
-      <h1 className="page-title">{customer.name}</h1>
-      <p className="cf-meta-line">
-        {[customer.email, customer.phone].filter(Boolean).join(' · ') || '—'}
-      </p>
+    <div className="customer-portal cf-compact hm-home">
+      <h1 className={`hm-hello${greetName.length > 22 ? ' long' : ''}`}>Hello {greetName}</h1>
+      <p className="hm-sub">Follow your vehicles with us, approve work and see your invoices.</p>
 
-      {jobsNeedingApproval.length > 0 && (
-        <section className="cf-attn" role="status">
-          <div>
-            <div className="cf-attn-title">
-              Action needed: {jobsNeedingApproval.length === 1 ? '1 job needs' : `${jobsNeedingApproval.length} jobs need`} your
-              approval
-            </div>
-            <ul className="cf-attn-list">
-              {jobsNeedingApproval.map((j) => {
-                const n = jobApprovalsNeeded(j);
-                return (
-                  <li key={j.id}>
-                    <Link to={`job/${j.id}`}>
-                      <strong>{j.vehicle?.registration || j.job_number}</strong>
-                      {j.vehicle?.registration ? ` · job ${j.job_number}` : ''}
-                      {' · '}
-                      {n} {n === 1 ? 'item' : 'items'} to approve
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
+      {active.length > 0 && (
+        <>
+          <div className="hm-h">
+            In the workshop now{' '}
+            <span>
+              {active.length} vehicle{active.length === 1 ? '' : 's'}
+            </span>
           </div>
-          {jobsNeedingApproval.length === 1 && (
-            <Link className="btn primary cf-btn-sm" to={`job/${jobsNeedingApproval[0].id}`}>
-              Review & approve
-            </Link>
-          )}
-        </section>
-      )}
-
-      {(jobs.length > 0 || standaloneDocs.length > 0) && (
-        <div className="cf-search">
-          <label htmlFor="portal-job-search" className="cf-visually-hidden">Search jobs & documents</label>
-          <input
-            id="portal-job-search"
-            type="search"
-            placeholder="Search job number, registration, quote #, invoice #, status…"
-            value={portalSearch}
-            onChange={(e) => setPortalSearch(e.target.value)}
-          />
-        </div>
+          <div className="hm-live">
+            {active.map((j) => (
+              <LiveCarCard key={j.id} job={j} till={data.payment_details?.mpesa_till} />
+            ))}
+          </div>
+        </>
       )}
 
       {standaloneDocs.length > 0 && (
-      <section className="card">
-        <div className="cf-card-head">
-          <h3>Quotes & invoices</h3>
-          <span className="cf-card-head-meta">Not linked to a job yet</span>
-        </div>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Document</th>
-                  <th>Type</th>
-                  <th>Vehicle</th>
-                  <th>Total</th>
-                  <th>Date</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {filteredStandalone.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="empty">No documents match your search.</td>
-                  </tr>
-                )}
-                {filteredStandalone.map((d) => {
-                  const isQuoteRow = String(d.type || '').toLowerCase() === 'quote';
-                  return (
-                  <tr key={d.id}>
-                    <td>
-                      <strong>{d.invoice_number || `#${d.id}`}</strong>
-                      {isQuoteRow && (
-                        <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
-                          Open <strong>View</strong> to see line items and approve each line (or approve all).
-                        </div>
-                      )}
-                    </td>
-                    <td style={{ textTransform: 'capitalize' }}>{isQuoteRow ? 'Quote' : d.type || '—'}</td>
-                    <td>{[d.registration, d.make, d.model].filter(Boolean).join(' ') || '—'}</td>
-                    <td>{d.total != null ? kes(d.total) : '—'}</td>
-                    <td>{formatPortalDate(d.created_at)}</td>
-                    <td style={{ whiteSpace: 'nowrap' }}>
-                      <Link
-                        className="btn primary"
-                        style={{ padding: '0.35rem 0.75rem', fontSize: '0.85rem' }}
-                        to={`/portal/${encodeURIComponent(token)}/document/${d.id}`}
-                      >
-                        {isQuoteRow ? 'View quote' : 'View'}
-                      </Link>
-                    </td>
-                  </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+        <>
+          <div className="hm-h">
+            Quotes &amp; invoices <span>Not linked to a job yet</span>
           </div>
-      </section>
+          <div className="hm-veh">
+            <div className="hm-visits" style={{ borderTop: 0 }}>
+              {standaloneDocs.map((d) => {
+                const isQuoteRow = String(d.type || '').toLowerCase() === 'quote';
+                return (
+                  <div key={d.id} className="hm-visit">
+                    <div>
+                      <div className="dj">
+                        {formatPortalDate(d.created_at)} · <span className="j">{d.invoice_number || `#${d.id}`}</span>
+                      </div>
+                      <div className="w">
+                        {isQuoteRow ? 'Quote' : 'Invoice'}
+                        {d.registration ? ` · ${[d.registration, d.make, d.model].filter(Boolean).join(' ')}` : ''}
+                      </div>
+                    </div>
+                    <b>{d.total != null ? kes(d.total) : ''}</b>
+                    <Link className="hm-pdf" to={`/portal/${encodeURIComponent(token)}/document/${d.id}`}>
+                      {isQuoteRow ? 'View quote' : 'View'}
+                    </Link>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </>
       )}
 
-      <section className="card">
-        <div className="cf-card-head">
-          <h3>Your jobs</h3>
-          {jobs.length > 0 && (
-            <span className="cf-card-head-meta">
-              {jobs.length} {jobs.length === 1 ? 'job' : 'jobs'}
-            </span>
+      {allVehicles.length > 0 && (
+        <>
+          <div className="hm-h">
+            Your vehicles <span>Service history and next service</span>
+          </div>
+          {allVehicles.length > 5 && (
+            <input
+              type="search"
+              className="hm-search"
+              value={plateSearch}
+              onChange={(e) => setPlateSearch(e.target.value)}
+              placeholder="Find a vehicle by number plate or model…"
+              aria-label="Find a vehicle"
+            />
           )}
-        </div>
-        {jobs.length === 0 && <p className="empty cf-empty-sm">No jobs yet.</p>}
-        {jobs.length > 0 && (
-          <>
-            {filteredJobs.length === 0 && <p className="empty">No jobs match your search.</p>}
-            {filteredJobs.length > 0 && (
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Job</th>
-                      <th>Registration</th>
-                      <th>Date in</th>
-                      <th>Date out</th>
-                      <th>Status</th>
-                      <th>Quoted</th>
-                      <th>Invoiced</th>
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredJobs.map((job) => (
-                      <tr key={job.id}>
-                        <td><strong>{job.job_number}</strong></td>
-                        <td>{job.vehicle?.registration || '—'}</td>
-                        <td>{formatPortalDate(job.created_at)}</td>
-                        <td>{formatPortalDate(job.completed_at)}</td>
-                        <td>
-                          {jobStatusLabel(job.status)}
-                          {job.is_goodwill && <div className="cf-muted cf-goodwill-sub">Goodwill visit</div>}
-                          {jobApprovalsNeeded(job) > 0 && <div className="cf-attn-badge cf-attn-badge-sm">Approval needed</div>}
-                        </td>
-                        <td>
-                          {job.quote ? (
-                            <span title={job.quote.invoice_number ? `Quote ${job.quote.invoice_number}` : undefined}>
-                              {kes(job.quote.total)}
-                            </span>
-                          ) : (
-                            <span style={{ color: 'var(--text-muted)' }}>—</span>
-                          )}
-                        </td>
-                        <td>
-                          {job.is_goodwill ? (
-                            <span className="cf-goodwill-badge">No charge</span>
-                          ) : job.invoice ? (
-                            <span title={job.invoice.invoice_number ? `Invoice ${job.invoice.invoice_number}` : undefined}>
-                              {kes(job.invoice.total)}
-                            </span>
-                          ) : (
-                            <span style={{ color: 'var(--text-muted)' }}>—</span>
-                          )}
-                        </td>
-                        <td style={{ whiteSpace: 'nowrap' }}>
-                          <Link className="btn primary cf-btn-sm" to={`job/${job.id}`}>
-                            View
-                          </Link>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </>
-        )}
-      </section>
+          {shownVehicles.map((v) => (
+            <VehicleHistoryRow key={v.id} vehicle={v} jobs={jobsFor(v)} token={token} defaultOpen={allVehicles.length === 1} />
+          ))}
+          {shownVehicles.length === 0 && <p className="cf-muted">No vehicles match.</p>}
+        </>
+      )}
 
-      {vehicles.length > 0 && (
-        <section className="card">
-          <div className="cf-card-head">
-            <h3>Your vehicles</h3>
-            <span className="cf-card-head-meta">Service history and next service</span>
-          </div>
-          <div className="cf-vehicles">
-            {vehicles.map((v) => {
-              const due = serviceDueLabel(v.next_service);
-              return (
-                <div key={v.id} className="cf-vehicle">
-                  <div className="cf-vehicle-main">
-                    <div className="cf-vehicle-reg">{v.registration || '—'}</div>
-                    <div className="cf-vehicle-name">{[v.make, v.model, v.year].filter(Boolean).join(' ') || '—'}</div>
-                    <div className="cf-vehicle-meta">
-                      {v.visits} {v.visits === 1 ? 'visit' : 'visits'}
-                      {v.last_visit ? ` · last ${formatPortalDate(v.last_visit)}` : ''}
-                    </div>
-                    <div className="cf-vehicle-due">
-                      {due ? (
-                        <>
-                          Next service <strong>{due}</strong>
-                          {v.next_service?.estimated && <span className="cf-est"> (estimate)</span>}
-                        </>
-                      ) : (
-                        <span className="cf-muted">Next service: ask us</span>
-                      )}
-                    </div>
-                  </div>
-                  <div className="cf-vehicle-actions">
-                    <Link className="btn cf-btn-sm" to={`vehicle/${v.id}`}>History</Link>
-                    <a className="btn primary cf-btn-sm" href={bookServiceLink(v, v.next_service)} target="_blank" rel="noopener noreferrer">
-                      Book service
-                    </a>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+      {jobs.length === 0 && standaloneDocs.length === 0 && allVehicles.length === 0 && (
+        <p className="cf-muted">Nothing here yet. When your vehicle is with us you'll be able to follow it here.</p>
       )}
     </div>
   );
@@ -1037,6 +1537,14 @@ function PortalJobDetail() {
 
   usePortalAutoRefresh(() => (saving ? null : reload()), [token, jobId, saving]);
 
+  // "Say thank you" link from the home page: scroll to the tip section once the job has loaded.
+  const scrolledToHash = useRef(false);
+  useEffect(() => {
+    if (!payload || scrolledToHash.current || window.location.hash !== '#portal-tip') return;
+    scrolledToHash.current = true;
+    setTimeout(() => document.getElementById('portal-tip')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
+  }, [payload]);
+
   const toggleApprove = async (quoteId, itemId, approved) => {
     if (!token) return;
     try {
@@ -1088,7 +1596,7 @@ function PortalJobDetail() {
   return (
     <div className="customer-portal cf-compact">
       <Link to={`/portal/${encodeURIComponent(token)}`} className="cf-back">
-        ← All jobs
+        ← All my vehicles
       </Link>
       <div className="cf-eyebrow">
         {job.is_goodwill ? 'Goodwill visit' : 'Workshop job'} · {jobStatusLabel(job.status)}
@@ -1131,90 +1639,24 @@ function PortalJobDetail() {
       {job.status === 'vehicle_released' && <CollectionBanner job={job} />}
       {(job.status === 'in_progress' || job.status === 'pending') && <InProgressStrip job={job} />}
 
-      {allowQuoteApproval && <ApprovalNotice count={quoteItemsAwaiting(job.quote)} />}
 
-      <JobProgressBar items={job.invoice?.items} tasks={tasks} vehicleTested={!!job.vehicle_tested_at} />
+      <HowItsGoing job={job} />
 
-      {tasks.length > 0 && (
-        <Collapsible title="Tasks" meta={`${tasksDone} of ${tasks.length} done`}>
-          <ul className="cf-task-list">
-            {tasks.map((t) => {
-              const done = isTaskCompleted(t);
-              return (
-                <li key={t.id} className={done ? 'done' : undefined}>
-                  <span className="cf-task-tick" aria-hidden="true">{done ? '✓' : ''}</span>
-                  <span>{t.description}</span>
-                </li>
-              );
-            })}
-          </ul>
-        </Collapsible>
-      )}
-
-      {job.quote && (
-        <QuoteSection
-          quote={job.quote}
+      {!job.is_goodwill && (
+        <WorkAndCosts
+          job={job}
+          token={token}
           allowApprove={allowQuoteApproval}
           onToggleApprove={toggleApprove}
-          onApproveAllQuote={approveAllQuote}
-          showVehicleTested
-          vehicleTestedAt={job.vehicle_tested_at}
-          token={token}
+          onApproveAll={approveAllQuote}
+          paymentDetails={payload.payment_details}
+          onPaid={reload}
         />
       )}
 
-      {!job.is_goodwill && (
-      <Collapsible
-        title="Invoice"
-        meta={
-          job.invoice
-            ? [
-                job.invoice.invoice_number,
-                kes(job.invoice.total),
-                Number(job.invoice.balance) > 0 ? `${kes(job.invoice.balance)} due` : 'Paid',
-              ]
-                .filter(Boolean)
-                .join(' · ')
-            : 'Not issued yet'
-        }
-      >
-        {!job.invoice && (
-          <p className="empty cf-empty-sm">No invoice yet. Items you approve on the quote will appear here.</p>
-        )}
-        {job.invoice && (
-          <>
-            <div className="cf-doc-bar">
-              <span className="cf-muted">
-                <strong>{job.invoice.invoice_number}</strong>
-                {job.invoice.status ? ` · ${job.invoice.status}` : ''} · open a line's progress to see each step
-              </span>
-              <PdfLink token={token} doc={job.invoice} />
-            </div>
-            <PortalLineItemsTable items={job.invoice.items} showPartProgress />
-            <PortalDocumentTotals doc={job.invoice} />
-            {job.vehicle_tested_at && (
-              <VehicleTestedTick id={`portal-invoice-vehicle-tested-${job.id}`} at={job.vehicle_tested_at} />
-            )}
-            {Number(job.invoice.balance) > 0 && (
-              <button type="button" className="cf-pay-pointer" onClick={() => openSection('portal-payments')}>
-                Balance {kes(job.invoice.balance)} · how to pay by M-Pesa ↓
-              </button>
-            )}
-          </>
-        )}
-      </Collapsible>
-      )}
+      <InvoiceDownloadCard job={job} token={token} />
 
-      {job.invoice && (
-        <Collapsible
-          title="Payments"
-          id="portal-payments"
-          meta={paymentsMeta(job.invoice)}
-          defaultOpen={job.status === 'vehicle_released' && Number(job.invoice.balance) > 0}
-        >
-          <PortalPaySection token={token} invoice={job.invoice} details={payload.payment_details} onSubmitted={reload} />
-        </Collapsible>
-      )}
+      <PortalTipSection token={token} job={job} till={payload.payment_details?.mpesa_till} onSent={reload} />
 
       <PortalMileageReadOnly job={job} />
 
@@ -1397,7 +1839,9 @@ function QuoteSection({ quote, allowApprove, onToggleApprove, onApproveAllQuote,
     needsApproval
       ? null
       : quotePendingCount > 0
-        ? `${quotePendingCount} not approved`
+        ? allowApprove
+          ? `${quotePendingCount} not approved`
+          : `${quotePendingCount} not included`
         : declinedCount > 0
           ? 'All decided'
           : 'All approved',
@@ -1416,7 +1860,7 @@ function QuoteSection({ quote, allowApprove, onToggleApprove, onApproveAllQuote,
       meta={meta}
       defaultOpen={needsApproval}
     >
-      {(needsApproval || (!allowApprove && quotePendingCount > 0)) && (
+      {needsApproval && (
         <div className="cf-quote-bar">
           {needsApproval ? (
             <>
@@ -1526,7 +1970,9 @@ function QuoteSection({ quote, allowApprove, onToggleApprove, onApproveAllQuote,
                         </button>
                       </span>
                     ) : (
-                      <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>Pending</span>
+                      <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+                        {allowApprove ? 'Pending' : 'Not included'}
+                      </span>
                     )}
                   </td>
                   <td>
@@ -1584,7 +2030,7 @@ function PortalMileageReadOnly({ job }) {
     .join(' · ');
 
   return (
-    <Collapsible title="Mileage & fuel" meta={meta || 'Not recorded yet'}>
+    <Collapsible title="Vehicle details" meta={meta || 'Mileage and fuel not recorded yet'}>
       <div>
         <div style={rowStyle}>
           <strong>Mileage in</strong>

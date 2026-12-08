@@ -1243,3 +1243,172 @@ tr.lp-row:hover > td { background: #fafaf8; }
 .pb-age { font-size: 0.82rem; margin: 0.15rem 0 0.1rem; }
 .pb-age-mid { color: #b45309; font-weight: 600; }
 .pb-age-long { color: #b91c1c; font-weight: 600; }
+.pb-hours { margin-top: 0.5rem; padding-top: 0.45rem; border-top: 1px dashed var(--border); font-size: 0.85rem; }
+.pb-hours-none { color: #b91c1c; font-weight: 600; }
+.pb-car-hours { font-size: 0.82rem; color: #1d4ed8; margin-bottom: 0.1rem; }
+.pb-date { padding: 0.2rem 0.35rem; font-size: 0.85rem; }
+
+
+/* Job page: message customer on WhatsApp */
+.msg-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: -0.75rem 0 1.25rem; padding: 0.6rem 0.8rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface, #fff); }
+.msg-bar-label { font-size: 0.85rem; color: var(--text-muted); margin-right: 0.25rem; }
+.msg-btn { padding: 0.3rem 0.75rem; font-size: 0.88rem; }
+.msg-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.wa-btn { background: #25d366 !important; border-color: #25d366 !important; color: #fff !important; text-decoration: none; }
+
+/* Team Stats: positives */
+.ts-pos-btn { border-color: #16a34a !important; color: #166534 !important; }
+.ts-pos-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.88rem; }
+.ts-pos-list li { display: flex; gap: 0.6rem; align-items: baseline; padding: 0.35rem 0.5rem; border: 1px solid var(--border); border-radius: var(--radius); background: #f3fbf5; }
+.ts-pos-date { color: var(--text-muted); font-size: 0.8rem; white-space: nowrap; }
+.ts-pos-del { margin-left: auto; border: 0; background: none; color: var(--text-muted); cursor: pointer; font-size: 1rem; }
+.job-tips { border-color: #86efac; background: #f0fdf4; } .job-tips .portal-claim-row { border-top-color: #bbf7d0; }
+
+/* Portal: tip the mechanics */
+.cf-portal .cf-tip { border: 1.5px solid #f0c36d; background: #fffaf0; }
+.cf-portal .cf-tip-head { display: flex; gap: 0.75rem; align-items: flex-start; }
+.cf-portal .cf-tip-icon { font-size: 1.6rem; line-height: 1; }
+.cf-portal .cf-tip-title { margin: 0 0 0.25rem; font-size: 1.1rem; }
+.cf-portal .cf-tip-lead { margin: 0; font-size: 0.9rem; color: #525252; line-height: 1.5; }
+.cf-portal .cf-tip-thanks { margin-top: 0.75rem; padding: 0.55rem 0.75rem; border-radius: 8px; background: #e8f5e9; color: #2e7d32; font-weight: 600; font-size: 0.9rem; }
+.cf-portal .cf-tip-form { margin-top: 0.85rem; }
+.cf-portal .cf-tip-amounts { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 0.7rem; }
+.cf-portal .cf-tip-chip { padding: 0.45rem 0.85rem; border-radius: 999px; border: 1.5px solid #d4d4d4; background: #fff; font-weight: 600; cursor: pointer; font-size: 0.9rem; }
+.cf-portal .cf-tip-chip.on { border-color: #111; background: #111; color: #fff; }
+.cf-portal .cf-tip-other { width: 9rem; padding: 0.45rem 0.6rem; border: 1.5px solid #d4d4d4; border-radius: 999px; font-size: 16px; }
+.ts-modal-h { margin: 0 0 0.5rem; font-size: 0.95rem; }
+.ts-modal-h-pos { color: #166534; }
+.ts-modal-h-err { color: #b91c1c; }
+.ts-pos-kind { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.05rem 0.4rem; border-radius: 4px; background: #dcfce7; color: #166534; white-space: nowrap; }
+.ts-pos-kind.tip { background: #fef3c7; color: #92400e; }
+.ts-pos-kind.rating { background: #e0f2fe; color: #075985; }
+.ts-pos-cell { min-width: 2rem; padding: 0.15rem 0.5rem; border-radius: 999px; border: 1px solid var(--border); background: var(--surface, #fff); cursor: pointer; font-weight: 600; color: var(--text-muted); }
+.ts-pos-cell.on { background: #dcfce7; border-color: #86efac; color: #166534; }
+
+/* Mechanic Parts Grid: one row per car */
+.pb-grid th { white-space: nowrap; }
+.pb-grid > tbody > tr > td { vertical-align: top; border-top: 1px solid var(--border); padding-top: 0.6rem; padding-bottom: 0.6rem; }
+.pb-veh { min-width: 8.5rem; }
+.pb-reg { font-weight: 700; font-size: 1.05rem; color: inherit; text-decoration: none; white-space: nowrap; }
+.pb-reg:hover { text-decoration: underline; }
+.pb-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.pb-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.6rem; justify-content: space-between; }
+.pb-tasks li { justify-content: flex-start; }
+.pb-tasks li.done { color: var(--text-muted); }
+.pb-tick { display: inline-grid; place-items: center; width: 1rem; height: 1rem; border: 1.5px solid #a3a3a3; border-radius: 3px; font-size: 0.7rem; color: #166534; flex: 0 0 auto; }
+.pb-tasks li.done .pb-tick { border-color: #16a34a; background: #dcfce7; }
+.pb-unassigned { color: #b45309; font-weight: 600; font-size: 0.88rem; }
+.pb-ext { margin-left: 0.35rem; font-size: 0.68rem; font-weight: 600; text-transform: uppercase; padding: 0 0.35rem; border-radius: 4px; background: #fff3d6; color: #8a5a00; }
+.pb-grid .pb-list li:not(.done) { font-size: 0.92rem; }
+.pb-model { font-size: 0.85rem; color: var(--text-muted); margin-top: 0.1rem; }
+
+/* Portal home: "In the workshop now" cards + "Your vehicles" history */
+.cf-portal .hm-hello { margin: 0.6rem 0 0.2rem; font-size: 2rem; font-weight: 800; letter-spacing: -0.02em; }
+.cf-portal .hm-sub { color: #525252; margin: 0 0 1.2rem; }
+.cf-portal .hm-h { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #595959; margin: 1.5rem 0 0.7rem; display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.cf-portal .hm-h span { text-transform: none; letter-spacing: 0; font-weight: 500; color: #737373; font-size: 0.85rem; }
+.cf-portal .hm-live { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; }
+.cf-portal .hm-car { background: #fff; border: 1px solid #e5e5e5; border-radius: 14px; padding: 1.1rem 1.2rem; display: flex; flex-direction: column; gap: 0.7rem; }
+.cf-portal .hm-car-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.6rem; }
+.cf-portal .hm-plate { display: inline-block; border: 2px solid #111; border-radius: 6px; padding: 0.05rem 0.45rem; font-weight: 800; font-size: 1.1rem; letter-spacing: 0.03em; white-space: nowrap; background: #fff; color: #111; }
+.cf-portal .hm-model { color: #525252; font-size: 0.92rem; margin-top: 0.3rem; }
+.cf-portal .hm-pill { padding: 0.2rem 0.65rem; border-radius: 999px; font-size: 0.78rem; font-weight: 700; white-space: nowrap; }
+.cf-portal .hm-pill.prog { background: #fee2e2; color: #b91c1c; }
+.cf-portal .hm-pill.ready { background: #dcfce7; color: #166534; }
+.cf-portal .hm-meta { font-size: 0.85rem; color: #666; }
+.cf-portal .hm-bar { height: 8px; border-radius: 999px; background: #eee; overflow: hidden; }
+.cf-portal .hm-bar span { display: block; height: 100%; background: #111; border-radius: 999px; }
+.cf-portal .hm-next { border-radius: 10px; padding: 0.7rem 0.85rem; display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; font-size: 0.92rem; }
+.cf-portal .hm-next b { display: block; }
+.cf-portal .hm-next.warn { background: #fff8e6; border: 1px solid #f0c36d; }
+.cf-portal .hm-next.go { background: #f0fdf4; border: 1px solid #86efac; }
+.cf-portal .hm-next.calm { background: #fafaf8; border: 1px solid #eee; color: #525252; }
+.cf-portal .hm-btn { background: #111; color: #fff !important; border-radius: 999px; padding: 0.5rem 1rem; font-weight: 700; font-size: 0.88rem; white-space: nowrap; text-decoration: none; }
+.cf-portal .hm-link { font-size: 0.88rem; font-weight: 600; color: #111; text-decoration: underline; align-self: flex-start; }
+.cf-portal .hm-veh { background: #fff; border: 1px solid #e5e5e5; border-radius: 14px; margin-bottom: 0.6rem; overflow: hidden; }
+.cf-portal .hm-veh-head { width: 100%; display: flex; align-items: center; gap: 0.9rem; padding: 0.9rem 1.1rem; flex-wrap: wrap; background: none; border: 0; cursor: pointer; text-align: left; font: inherit; color: inherit; }
+.cf-portal .hm-veh-head .hm-model { margin: 0; flex: 1; min-width: 9rem; }
+.cf-portal .hm-veh-facts { font-size: 0.85rem; color: #666; }
+.cf-portal .hm-chev { font-size: 1rem; color: #111; }
+.cf-portal .hm-visits { border-top: 1px solid #eee; padding: 0.3rem 1.1rem 0.8rem; }
+.cf-portal .hm-visit { display: grid; grid-template-columns: 1fr auto auto; gap: 0.8rem; align-items: center; padding: 0.55rem 0; border-bottom: 1px solid #f1f1f1; font-size: 0.9rem; }
+.cf-portal .hm-visit:last-child { border-bottom: 0; }
+.cf-portal .hm-visit.cancelled { opacity: 0.6; }
+.cf-portal .hm-visit .dj { font-weight: 600; }
+.cf-portal .hm-visit .j { color: #737373; font-weight: 500; }
+.cf-portal .hm-visit .w { color: #525252; font-size: 0.88rem; margin-top: 0.1rem; }
+.cf-portal .hm-pdf { border: 1px solid #d4d4d4; border-radius: 999px; padding: 0.2rem 0.6rem; font-size: 0.78rem; font-weight: 600; white-space: nowrap; color: #111; text-decoration: none; }
+.cf-portal .hm-next-svc { background: #fafaf8; border: 1px solid #eee; border-radius: 10px; padding: 0.55rem 0.75rem; margin: 0.6rem 0 0.2rem; font-size: 0.86rem; display: flex; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; align-items: center; }
+.cf-portal .hm-next-svc .hm-link { margin: 0; }
+.cf-portal .hm-cancel { font-size: 0.85rem; color: #737373; text-decoration: underline; margin-top: 0.4rem; background: none; border: 0; padding: 0; cursor: pointer; }
+.cf-portal .hm-search { width: 100%; max-width: 26rem; margin-bottom: 0.7rem; padding: 0.6rem 0.8rem; border: 1px solid #d4d4d4; border-radius: 10px; font-size: 16px; }
+@media (max-width: 600px) {
+  .cf-portal .hm-hello { font-size: 1.6rem; }
+  .cf-portal .hm-visit { grid-template-columns: 1fr auto; }
+  .cf-portal .hm-visit .hm-pdf { grid-column: 2; }
+  .cf-portal .hm-visit b { font-size: 0.88rem; }
+}
+.cf-portal .hm-hello.long { font-size: 1.45rem; }
+
+/* Portal job page: How it's going + Work & costs */
+.cf-portal .wc-card { padding: 1.1rem 1.2rem; }
+.cf-portal .wc-h { display: flex; justify-content: space-between; align-items: baseline; gap: 0.6rem; flex-wrap: wrap; }
+.cf-portal .wc-h h2 { margin: 0; font-size: 1.2rem; }
+.cf-portal .wc-bar { height: 9px; border-radius: 999px; background: #eee; overflow: hidden; margin: 0.65rem 0 0.35rem; }
+.cf-portal .wc-bar span { display: block; height: 100%; background: #111; border-radius: 999px; }
+.cf-portal .wc-bar-sub { font-size: 0.86rem; }
+.cf-portal .wc-tasks { list-style: none; margin: 0.75rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.93rem; }
+.cf-portal .wc-tasks li { display: flex; gap: 0.5rem; align-items: center; }
+.cf-portal .wc-tasks li.done { color: #737373; }
+.cf-portal .wc-tick { width: 1.05rem; height: 1.05rem; border: 1.5px solid #a3a3a3; border-radius: 4px; display: grid; place-items: center; font-size: 0.7rem; color: #166534; flex: 0 0 auto; }
+.cf-portal .wc-tasks li.done .wc-tick { border-color: #16a34a; background: #dcfce7; }
+.cf-portal .wc-grp { margin-top: 1rem; }
+.cf-portal .wc-grp-h { font-size: 0.74rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #595959; margin-bottom: 0.3rem; }
+.cf-portal .wc-grp.need { background: #fff8e6; border: 1px solid #f0c36d; border-radius: 12px; padding: 0.8rem 0.9rem; }
+.cf-portal .wc-grp.need .wc-grp-h { color: #92400e; }
+.cf-portal .wc-row { display: grid; grid-template-columns: 1fr auto; gap: 0.3rem 0.8rem; padding: 0.6rem 0; border-bottom: 1px solid #f1f1f1; align-items: center; }
+.cf-portal .wc-row:last-child { border-bottom: 0; }
+.cf-portal .wc-n { font-weight: 600; }
+.cf-portal .wc-s { font-size: 0.82rem; color: #666; }
+.cf-portal .wc-p { font-weight: 700; text-align: right; white-space: nowrap; }
+.cf-portal .wc-btns { grid-column: 1 / -1; display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.cf-portal .wc-row.dec .wc-n { text-decoration: line-through; color: #9a9a9a; }
+.cf-portal .wc-row.dec .wc-p { color: #9a9a9a; }
+.cf-portal .wc-pill { display: inline-block; margin-top: 0.2rem; font-size: 0.72rem; font-weight: 700; padding: 0.1rem 0.5rem; border-radius: 999px; white-space: nowrap; }
+.cf-portal .wc-pill.f { background: #dcfce7; color: #166534; }
+.cf-portal .wc-pill.r { background: #e0e7ff; color: #3730a3; }
+.cf-portal .wc-pill.w { background: #fee2e2; color: #b91c1c; }
+.cf-portal .wc-pill.x { background: #f1f1f1; color: #595959; }
+.cf-portal .wc-tot { margin-top: 0.9rem; border-top: 2px solid #111; padding-top: 0.7rem; display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.4rem; }
+.cf-portal .wc-tot b { font-size: 1.3rem; }
+.cf-portal .wc-note { font-size: 0.84rem; color: #666; margin: 0.45rem 0 0; }
+.cf-portal .wc-deposit { margin-top: 0.7rem; background: none; border: 0; padding: 0; color: #111; font-weight: 600; text-decoration: underline; cursor: pointer; font-size: 0.9rem; }
+.cf-portal .wc-pay { margin-top: 0.9rem; }
+.cf-portal .wc-balance { margin: 0.35rem 0 0; font-size: 0.95rem; } .cf-portal .wc-balance b { color: #c8102e; }
+
+/* Mechanic Parts Grid on phones: one card per car, sections stacked and labelled */
+@media (max-width: 700px) {
+  .pb-overlay { padding: 0 !important; align-items: stretch !important; }
+  .pb-modal { max-width: 100vw !important; width: 100vw !important; max-height: 100vh !important; height: 100vh; border-radius: 0 !important; }
+  .pb-header { padding: 0.8rem 0.9rem !important; }
+  .pb-actions .btn { padding: 0.35rem 0.75rem; }
+  .pb-modal .body { padding: 0.6rem !important; }
+  .pb-grid, .pb-grid tbody, .pb-grid tr, .pb-grid td { display: block; width: 100%; }
+  .pb-grid thead { display: none; }
+  .pb-grid > tbody > tr { border: 1px solid var(--border); border-radius: 12px; margin-bottom: 0.75rem; padding: 0.7rem 0.85rem; background: var(--surface, #fff); }
+  .pb-grid > tbody > tr > td { border: 0 !important; padding: 0.35rem 0 !important; }
+  .pb-grid > tbody > tr > td.pb-veh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.6rem; padding-bottom: 0.5rem !important; border-bottom: 1px solid var(--border) !important; margin-bottom: 0.25rem; }
+  .pb-grid > tbody > tr > td.pb-veh .pb-model { flex-basis: 100%; order: 2; margin: 0; }
+  .pb-grid > tbody > tr > td.pb-veh .pb-age { order: 1; margin: 0; }
+  .pb-grid > tbody > tr > td:not(.pb-veh)::before { content: attr(data-label); display: block; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 0.25rem; }
+  .pb-grid > tbody > tr > td.pb-empty-cell { display: none; }
+  .pb-grid .table-wrap, .pb-modal .table-wrap { overflow: visible; }
+}
+@media (max-width: 700px) {
+  .pb-overlay { z-index: 3000 !important; }
+  .pb-grid > tbody > tr, .pb-grid > tbody > tr:hover, .pb-grid > tbody > tr > td { background: var(--surface, #fff) !important; }
+}
+.cf-portal .inv-mini { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; padding: 0.75rem 1rem !important; }
+.cf-portal .inv-mini-title { font-weight: 700; }
+.cf-portal .inv-mini .cf-pdf-locked { font-size: 0.82rem; }
+.cf-portal .hm-tip-link { font-size: 0.88rem; font-weight: 600; color: #92400e; text-decoration: none; background: #fffaf0; border: 1px solid #f0c36d; border-radius: 10px; padding: 0.5rem 0.7rem; }

@@ -155,6 +155,25 @@ function syncInvoicePaymentStatus(invoiceId) {
   db.prepare('UPDATE invoices SET status = ?, paid_at = ?, updated_at = datetime(\'now\') WHERE id = ?').run(status, paid_at, invoiceId);
 }
 
+/**
+ * After an invoice's lines change (add / edit / remove), keep its paid status and stock in step:
+ * a paid invoice whose total went up becomes part-paid again (balance due); one whose total came
+ * down to what's been paid becomes paid. While paid, stock for its part lines matches the new
+ * quantities. Returns a warning string if stock couldn't be deducted.
+ */
+function afterInvoiceLinesChanged(invoiceId) {
+  const inv = db.prepare('SELECT id, type, status FROM invoices WHERE id = ?').get(invoiceId);
+  if (!inv || inv.type !== 'invoice') return null;
+  try {
+    syncInvoicePaymentStatus(invoiceId);
+    const now = db.prepare('SELECT status FROM invoices WHERE id = ?').get(invoiceId);
+    if (now?.status === 'paid') deductOutstandingStockForInvoice(invoiceId);
+  } catch (e) {
+    return e?.message || 'Stock could not be updated for this change';
+  }
+  return null;
+}
+
 function resolveStockForInvoiceLine({ stock_item_id, description, unit_price, purchase_price, type, inv }) {
   let resolvedStockId =
     stock_item_id != null && String(stock_item_id).trim() !== '' ? Number(stock_item_id) : null;
@@ -914,12 +933,13 @@ invoicesRouter.post('/:id/items', (req, res) => {
   );
   if (inv.job_id) syncLabourLinesForJob(inv.job_id);
   else refreshInvoiceTotalsFromLineItems(req.params.id);
+  const stockWarning = afterInvoiceLinesChanged(req.params.id);
   const inserted = db.prepare('SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY id DESC LIMIT 1').get(req.params.id);
   if (inv.type === 'quote') {
     const { purchase_price, ...rest } = inserted;
     return res.json(rest);
   }
-  res.json(inserted);
+  res.json(stockWarning ? { ...inserted, stock_warning: stockWarning } : inserted);
 });
 
 invoicesRouter.put('/:id/items/reorder', (req, res) => {
@@ -1009,6 +1029,8 @@ invoicesRouter.patch('/:id/items/:itemId', (req, res) => {
   const nextSubtext = subtext !== undefined ? normalizeLineSubtext(subtext) : item.subtext ?? null;
   const nextDiscount =
     discount_percent !== undefined ? normalizeDiscountPercent(discount_percent) : normalizeDiscountPercent(item.discount_percent);
+  // Put back any stock already taken for this line; it's taken again below at the new quantity if the invoice is paid.
+  if (Number(item.stock_deducted_qty) > 0) restoreStockDeductionForInvoiceItem(item.id);
   db.prepare(`
     UPDATE invoice_items SET description = ?, quantity = ?, unit_price = ?, purchase_price = ?, type = ?, stock_item_id = ?, vat_rate = ?, vat_exempt = ?, subtext = ?, discount_percent = ?, created_at = created_at
     WHERE id = ? AND invoice_id = ?
@@ -1031,12 +1053,13 @@ invoicesRouter.patch('/:id/items/:itemId', (req, res) => {
   const hasLpo = db.prepare('SELECT 1 FROM lpo_lines WHERE invoice_item_id = ? LIMIT 1').get(req.params.itemId);
   const hasIpr = db.prepare('SELECT 1 FROM ipr_lines WHERE invoice_item_id = ? LIMIT 1').get(req.params.itemId);
   if (inv.type !== 'quote' && (hasLpo || hasIpr)) recalcPurchaseForInvoiceItem(req.params.itemId);
+  const stockWarning = afterInvoiceLinesChanged(req.params.id);
   const updated = db.prepare('SELECT * FROM invoice_items WHERE id = ?').get(req.params.itemId);
   if (inv.type === 'quote') {
     const { purchase_price, ...rest } = updated;
     return res.json(rest);
   }
-  res.json(updated);
+  res.json(stockWarning ? { ...updated, stock_warning: stockWarning } : updated);
 });
 
 /** Staff tick / untick a progress stage on an invoice line (LPO issued, Received, Fitted). */
@@ -1094,6 +1117,7 @@ invoicesRouter.delete('/:id/items/:itemId', (req, res) => {
   if (result.changes === 0) return res.status(404).json({ error: 'Item not found' });
   if (inv.job_id) syncLabourLinesForJob(inv.job_id);
   else refreshInvoiceTotalsFromLineItems(req.params.id);
+  afterInvoiceLinesChanged(req.params.id);
   res.status(204).send();
 });
 
