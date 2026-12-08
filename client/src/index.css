@@ -1408,7 +1408,12 @@ tr.lp-row:hover > td { background: #fafaf8; }
   .pb-overlay { z-index: 3000 !important; }
   .pb-grid > tbody > tr, .pb-grid > tbody > tr:hover, .pb-grid > tbody > tr > td { background: var(--surface, #fff) !important; }
 }
-.cf-portal .inv-mini { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; padding: 0.75rem 1rem !important; }
+.cf-portal .inv-mini { padding: 0.75rem 1rem !important; }
+.cf-portal .inv-mini-top { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.cf-portal .inv-mini-parts { margin-top: 0.6rem; padding-top: 0.5rem; border-top: 1px solid #e5e7eb; font-size: 0.88rem; }
+.cf-portal .inv-mini-sub { font-size: 0.75rem; color: #6b7280; text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 0.25rem; }
+.cf-portal .inv-mini-row { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.2rem 0; }
+.cf-portal .inv-mini-row > span:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cf-portal .inv-mini-title { font-weight: 700; }
 .cf-portal .inv-mini .cf-pdf-locked { font-size: 0.82rem; }
 .cf-portal .hm-tip-link { font-size: 0.88rem; font-weight: 600; color: #92400e; text-decoration: none; background: #fffaf0; border: 1px solid #f0c36d; border-radius: 10px; padding: 0.5rem 0.7rem; }

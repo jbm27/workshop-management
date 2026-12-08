@@ -439,19 +439,48 @@ function PortalTipSection({ token, job, till, onSent }) {
 }
 
 /** Small "Invoice" line on the job page: number, total and the PDF download (or when it'll be available). */
+/**
+ * Small invoice card: the parts on the invoice that the customer approved from the quote, the total,
+ * and the PDF (locked until staff set the job to Completed).
+ */
 function InvoiceDownloadCard({ job, token }) {
   const inv = job.invoice;
   if (!inv || job.is_goodwill) return null;
+  const approvedQuote = (job.quote?.items || []).filter((q) => !isHeaderLine(q) && isQuoteLineApproved(q));
+  const approvedIds = new Set(approvedQuote.map((q) => Number(q.id)));
+  const approvedDescs = new Set(approvedQuote.map((q) => normDesc(q.description)));
+  const parts = (inv.items || []).filter(
+    (i) =>
+      !isHeaderLine(i) &&
+      !isLabourLine(i) &&
+      ((i.quote_item_id != null && approvedIds.has(Number(i.quote_item_id))) || approvedDescs.has(normDesc(i.description))),
+  );
   return (
     <section className="card inv-mini">
-      <div>
-        <div className="inv-mini-title">Invoice {inv.invoice_number}</div>
-        <div className="cf-muted">
-          {kes(inv.total)} inc VAT
-          {Number(inv.balance) > 0 ? ` · balance ${kes(inv.balance)}` : Number(inv.total) > 0 ? ' · paid ✓' : ''}
+      <div className="inv-mini-top">
+        <div>
+          <div className="inv-mini-title">Invoice {inv.invoice_number}</div>
+          <div className="cf-muted">
+            {kes(inv.total)} inc VAT
+            {Number(inv.balance) > 0 ? ` · balance ${kes(inv.balance)}` : Number(inv.total) > 0 ? ' · paid ✓' : ''}
+          </div>
         </div>
+        <PdfLink token={token} doc={inv} label="Download PDF" />
       </div>
-      <PdfLink token={token} doc={inv} label="Download PDF" />
+      {parts.length > 0 && (
+        <div className="inv-mini-parts">
+          <div className="inv-mini-sub">Parts you approved from the quote ({parts.length}) · ex VAT</div>
+          {parts.map((it) => (
+            <div key={it.id} className="inv-mini-row">
+              <span>
+                {it.description}
+                {Number(it.quantity) !== 1 ? <span className="cf-muted"> × {Number(it.quantity)}</span> : null}
+              </span>
+              <span>{kes(invoiceLineNet(it))}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
