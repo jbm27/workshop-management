@@ -74,3 +74,33 @@ export function searchPartPrices(opts) {
   if (!historyVocab) historyVocab = buildVocab(loadHistory());
   return rankPartPrices([...live, ...loadHistory()], buildVocab(live, historyVocab), opts);
 }
+
+/**
+ * Rough second-hand price for quote lines, from what we charged for second-hand parts before (our own
+ * invoices and Mechanic Desk). Returns a function item → { price, low, high, date, vehicle } or null when
+ * there is no past second-hand sale of that part on this make (the portal then shows a share of the new price).
+ */
+let usedCache = { at: 0, records: null };
+function usedRecords() {
+  // Portal pages can ask for many lines at once: reuse the list of past second-hand sales for 5 minutes.
+  if (!usedCache.records || Date.now() - usedCache.at > 5 * 60 * 1000) {
+    usedCache = { at: Date.now(), records: [...liveRecords(), ...loadHistory()].filter((r) => r.used) };
+  }
+  if (!historyVocab) historyVocab = buildVocab(loadHistory());
+  return usedCache.records;
+}
+
+export function usedPriceEstimator(make, model) {
+  return (item) => {
+    const records = usedRecords();
+    if (!records.length) return null;
+    const out = rankPartPrices(records, historyVocab, { q: item.description, make, model, limit: 3 });
+    const best = out.options.find((o) => !make || o.level >= 1);
+    if (!best) return null;
+    const newPrice = Number(item.new_price ?? item.unit_price) || 0;
+    // A "second-hand" price at or above the new price quoted is no help to the customer.
+    if (newPrice > 0 && best.price >= newPrice) return null;
+    const [low, high] = best.range || [best.price, best.price];
+    return { price: best.price, low: Math.min(low, best.price), high: Math.min(Math.max(high, best.price), newPrice || Infinity), date: best.date, vehicle: best.vehicle };
+  };
+}

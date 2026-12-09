@@ -1744,8 +1744,14 @@ function UsedPartChoice({ item, canChoose, onChoose }) {
 function UsedPartRequest({ item, canRequest, onRequest }) {
   if (!secondHandEligible(item)) return null;
   const qty = Number(item.quantity) || 1;
-  const [lo, hi] = roughSecondHandPrice(item.unit_price);
+  // Past second-hand sales of this part (from the server) beat the general share of the new price.
+  const est = item.used_estimate;
+  const [lo, hi] = est ? [est.low, est.high] : roughSecondHandPrice(item.unit_price);
   const each = qty !== 1 ? ' each' : '';
+  const roughText = lo === hi ? kes(lo) : `${kes(lo)}–${kes(hi).replace('KES ', '')}`;
+  const basis = est?.date
+    ? `based on the last second-hand one we supplied, ${new Date(`${String(est.date).slice(0, 10)}T00:00:00`).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}`
+    : 'a typical second-hand price for this part';
   if (item.used_unavailable_at && canRequest) {
     return <p className="cf-used-note">No second-hand part available for this one, sorry. The new part is quoted above.</p>;
   }
@@ -1754,8 +1760,8 @@ function UsedPartRequest({ item, canRequest, onRequest }) {
       <div className="cf-used cf-used-asked">
         <strong>✓ Second-hand part requested</strong>
         <span className="cf-used-sub">
-          Roughly {kes(lo)}–{kes(hi).replace('KES ', '')}
-          {each}. We're checking availability and will put the real price here for you to choose.
+          Roughly {roughText}
+          {each} ({basis}). We're checking availability and will put the real price here for you to choose.
         </span>
         <button type="button" className="cf-change" onClick={() => onRequest(false)}>
           Cancel request
@@ -1771,7 +1777,7 @@ function UsedPartRequest({ item, canRequest, onRequest }) {
       onClick={() => {
         if (
           !window.confirm(
-            `Ask us for a second-hand "${item.description}"?\n\nRoughly ${kes(lo)}–${kes(hi).replace('KES ', '')}${each} (ex VAT), if we can find one. ` +
+            `Ask us for a second-hand "${item.description}"?\n\nRoughly ${roughText}${each} (ex VAT, ${basis}), if we can find one. ` +
               'Second-hand parts may not last as long as new and have a limited warranty.\n\nWe will check and put the real price on your quote.',
           )
         )
@@ -1779,8 +1785,9 @@ function UsedPartRequest({ item, canRequest, onRequest }) {
         onRequest(true);
       }}
     >
-      ♻ Request second-hand · roughly {kes(lo)}–{kes(hi).replace('KES ', '')}
+      ♻ Request second-hand · roughly {roughText}
       {each}
+      {est?.date && <span className="cf-used-basis">last supplied second-hand {new Date(`${String(est.date).slice(0, 10)}T00:00:00`).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}</span>}
     </button>
   );
 }

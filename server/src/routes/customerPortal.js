@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import { chooseCondition, requestUsedPart } from '../quoteLineCondition.js';
+import { usedPriceEstimator } from '../partPrices.js';
+import { secondHandEligible } from '../partPriceText.js';
 import { db } from '../db.js';
 import { isHeaderLine } from '../invoiceLineSections.js';
 import { refreshInvoiceTotalsFromLineItems } from '../jobInvoiceLabour.js';
@@ -215,6 +217,21 @@ function invoiceIsOnRepeatJob(inv) {
   return isRepeatJob(db.prepare('SELECT is_repeat_job FROM jobs WHERE id = ?').get(inv.job_id));
 }
 
+/** Quote lines a customer could ask a second-hand part for: attach a rough price from past second-hand sales. */
+function attachUsedEstimates(items, make, model) {
+  let estimate = null;
+  for (const item of items) {
+    if (Number(item.used_price) > 0 || Number(item.approved) === 1 || item.declined_at || !secondHandEligible(item)) continue;
+    try {
+      estimate = estimate || usedPriceEstimator(make, model);
+      item.used_estimate = estimate(item);
+    } catch (e) {
+      console.error('Second-hand estimate failed:', e.message);
+    }
+  }
+  return items;
+}
+
 function portalJobPayload(job, { withTasks = false, withMileage = false } = {}) {
   if (isRepeatJob(job)) return portalGoodwillJobPayload(job, { withTasks, withMileage });
   const quote = db.prepare(`
@@ -261,7 +278,7 @@ function portalJobPayload(job, { withTasks = false, withMileage = false } = {}) 
       make: job.make,
       model: job.model,
     },
-    quote: quote ? portalDocumentForCustomer(quote, quoteItems) : null,
+    quote: quote ? portalDocumentForCustomer(quote, attachUsedEstimates(quoteItems, job.make, job.model)) : null,
     invoice: invoice ? portalDocumentForCustomer(invoice, invoiceItems) : null,
     vehicle_tested_at: job.vehicle_tested_at || null,
     rating: job.customer_rating,
@@ -358,7 +375,7 @@ customerPortalRouter.get('/:token/documents/:invoiceId', (req, res) => {
           'SELECT id, description, quantity, unit_price, purchase_price, type, sort_order, subtext, approved, vat_rate, vat_exempt, discount_percent FROM invoice_items WHERE invoice_id = ? ORDER BY sort_order, id',
         )
         .all(inv.id);
-  const quote = isQuote ? portalDocumentForCustomer(inv, items) : null;
+  const quote = isQuote ? portalDocumentForCustomer(inv, attachUsedEstimates(items, inv.make, inv.model)) : null;
   const invoice = !isQuote ? portalDocumentForCustomer(inv, items) : null;
 
   res.json({

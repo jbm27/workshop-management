@@ -1413,6 +1413,7 @@ tr.lp-row:hover > td { background: #fafaf8; }
 .cf-portal .cf-used-radio { color: #3730a3; }
 .cf-portal .cf-used-sub { display: block; font-size: 0.78rem; color: #666; }
 .cf-portal .cf-used-ask { display: block; width: fit-content; max-width: 100%; margin-top: 0.4rem; font: inherit; font-size: 0.82rem; color: #3730a3; background: #f5f7ff; border: 1px dashed #a5b4fc; border-radius: 12px; padding: 0.25rem 0.7rem; cursor: pointer; text-align: left; }
+.cf-portal .cf-used-basis { display: block; font-size: 0.74rem; color: #6366f1; }
 .cf-portal .cf-used-ask:hover { background: #e0e7ff; }
 .cf-portal .cf-used-asked { display: flex; flex-direction: column; gap: 0.15rem; align-items: flex-start; }
 .cf-portal .cf-used-asked strong { color: #3730a3; font-size: 0.86rem; }
