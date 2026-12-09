@@ -3396,6 +3396,7 @@ export default function JobDetail() {
                 <PartPriceSuggestions
                   query={quoteLineDraft.query}
                   invoiceId={quote.id}
+                  vehicle={{ make: job.make, model: job.model }}
                   disabled={!!quoteLineDraft.stockItemId}
                   picked={quoteLineDraft.estimated ? quoteLineDraft.estimate : null}
                   onPick={(o) => setQuoteLineDraft((d) => ({ ...d, unitPrice: String(o.price), estimate: o, estimated: true }))}

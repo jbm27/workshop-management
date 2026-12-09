@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import { previewPricesAllowed, searchPartPricesPreview } from '../utils/partPricesPreview';
 
 function kes(n) {
   const v = Number(n);
@@ -31,7 +32,7 @@ export function estimateNote(o) {
  * genuine (dealer) and aftermarket side by side, best match for this car first. Prices are before any
  * discount, ex VAT. Picking one fills the sale price and marks the line as an estimate.
  */
-export default function PartPriceSuggestions({ query, invoiceId, jobId, disabled = false, picked = null, onPick, onPickUsed }) {
+export default function PartPriceSuggestions({ query, invoiceId, jobId, vehicle = null, disabled = false, picked = null, onPick, onPickUsed }) {
   const [state, setState] = useState({ loading: false, data: null });
   const [showOther, setShowOther] = useState(false);
   const q = String(query || '').trim();
@@ -47,6 +48,11 @@ export default function PartPriceSuggestions({ query, invoiceId, jobId, disabled
       setState((s) => ({ ...s, loading: true }));
       api.partPrices
         .search({ q, invoice_id: invoiceId, job_id: jobId, include_other: showOther ? 1 : undefined })
+        .catch((err) => {
+          // Test site before the server is updated: work the prices out in the browser instead.
+          if (!previewPricesAllowed()) throw err;
+          return searchPartPricesPreview({ q, make: vehicle?.make || '', model: vehicle?.model || '', includeOther: showOther });
+        })
         .then((data) => !cancelled && setState({ loading: false, data }))
         .catch(() => !cancelled && setState({ loading: false, data: null }));
     }, 300);
@@ -54,7 +60,7 @@ export default function PartPriceSuggestions({ query, invoiceId, jobId, disabled
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [q, invoiceId, jobId, disabled, showOther]);
+  }, [q, invoiceId, jobId, vehicle?.make, vehicle?.model, disabled, showOther]);
 
   if (disabled || q.length < 3) return null;
   const options = state.data?.options || [];
@@ -101,6 +107,12 @@ export default function PartPriceSuggestions({ query, invoiceId, jobId, disabled
         </span>
         {state.loading && <span className="pp-sub"> · searching…</span>}
       </div>
+      {state.data?.preview && (
+        <p className="pp-empty">
+          Test site: prices worked out in your browser from the Mechanic Desk history only. Our own system's invoices are
+          added once the server is updated.
+        </p>
+      )}
       {state.data?.spellings?.length > 0 && (
         <p className="pp-empty">
           Also matched old spellings: {state.data.spellings.map((x) => `“${x.word}” (${x.count})`).join(', ')}
