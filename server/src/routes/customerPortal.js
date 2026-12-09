@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { chooseCondition } from '../quoteLineCondition.js';
+import { chooseCondition, requestUsedPart } from '../quoteLineCondition.js';
 import { db } from '../db.js';
 import { isHeaderLine } from '../invoiceLineSections.js';
 import { refreshInvoiceTotalsFromLineItems } from '../jobInvoiceLabour.js';
@@ -228,7 +228,7 @@ function portalJobPayload(job, { withTasks = false, withMileage = false } = {}) 
     ORDER BY created_at DESC LIMIT 1
   `).get(job.id);
   const quoteItems = quote
-    ? db.prepare('SELECT id, description, quantity, unit_price, type, sort_order, subtext, approved, declined_at, vat_rate, vat_exempt, discount_percent, moved_to_invoice_at, price_estimated, used_price, new_price, part_condition FROM invoice_items WHERE invoice_id = ? ORDER BY sort_order, id').all(quote.id)
+    ? db.prepare('SELECT id, description, quantity, unit_price, type, sort_order, subtext, approved, declined_at, vat_rate, vat_exempt, discount_percent, moved_to_invoice_at, price_estimated, used_price, new_price, part_condition, used_requested_at, used_unavailable_at FROM invoice_items WHERE invoice_id = ? ORDER BY sort_order, id').all(quote.id)
     : [];
   const invoiceItems = invoice
     ? db
@@ -351,7 +351,7 @@ customerPortalRouter.get('/:token/documents/:invoiceId', (req, res) => {
   const isQuote = docType === 'quote';
   const items = isQuote
     ? db
-        .prepare('SELECT id, description, quantity, unit_price, type, sort_order, subtext, approved, declined_at, vat_rate, vat_exempt, discount_percent, price_estimated, used_price, new_price, part_condition FROM invoice_items WHERE invoice_id = ? ORDER BY sort_order, id')
+        .prepare('SELECT id, description, quantity, unit_price, type, sort_order, subtext, approved, declined_at, vat_rate, vat_exempt, discount_percent, price_estimated, used_price, new_price, part_condition, used_requested_at, used_unavailable_at FROM invoice_items WHERE invoice_id = ? ORDER BY sort_order, id')
         .all(inv.id)
     : db
         .prepare(
@@ -687,6 +687,32 @@ customerPortalRouter.post('/:token/quotes/:quoteId/items/:itemId/condition', (re
   const condition = String(req.body?.condition || '').toLowerCase();
   if (condition !== 'new' && condition !== 'used') return res.status(400).json({ error: "condition must be 'new' or 'used'" });
   const out = chooseCondition(item.id, condition);
+  if (out.error) return res.status(out.status || 400).json({ error: out.error });
+  return res.status(204).send();
+});
+
+/**
+ * Customer asks for a second-hand part on a quote item ({ requested: true }), or cancels the request
+ * ({ requested: false }). Staff then add a second-hand price or say none is available.
+ */
+customerPortalRouter.post('/:token/quotes/:quoteId/items/:itemId/used-request', (req, res) => {
+  const customer = findCustomerByToken(req.params.token);
+  if (!customer) return res.status(404).json({ error: 'Customer not found' });
+  const quote = db
+    .prepare("SELECT * FROM invoices WHERE id = ? AND type = 'quote' AND customer_id = ?")
+    .get(req.params.quoteId, customer.id);
+  if (!quote) return res.status(404).json({ error: 'Quote not found' });
+  try {
+    assertQuoteApprovalAllowed(quote);
+  } catch (e) {
+    return res.status(e.statusCode || 500).json({ error: e.message });
+  }
+  const item = db.prepare('SELECT * FROM invoice_items WHERE id = ? AND invoice_id = ?').get(req.params.itemId, quote.id);
+  if (!item) return res.status(404).json({ error: 'Item not found' });
+  if (Number(item.approved) === 1) {
+    return res.status(409).json({ error: 'This item is already approved. Please call or WhatsApp us to change it.' });
+  }
+  const out = requestUsedPart(item.id, req.body?.requested !== false);
   if (out.error) return res.status(out.status || 400).json({ error: out.error });
   return res.status(204).send();
 });

@@ -6,6 +6,7 @@
  */
 import { db } from './db.js';
 import { refreshInvoiceTotalsFromLineItems } from './jobInvoiceLabour.js';
+import { secondHandEligible } from './partPriceText.js';
 
 function round2(n) {
   return Math.round(Number(n) * 100) / 100;
@@ -51,4 +52,24 @@ export function syncNewPriceAfterEdit(itemId) {
   if (item && Number(item.used_price) > 0 && item.part_condition !== 'used') {
     db.prepare('UPDATE invoice_items SET new_price = unit_price WHERE id = ?').run(itemId);
   }
+}
+
+/** Customer asks for (or cancels asking for) a second-hand part on a quote line. */
+export function requestUsedPart(itemId, requested) {
+  const item = db.prepare('SELECT * FROM invoice_items WHERE id = ?').get(itemId);
+  if (!item) return { error: 'Item not found', status: 404 };
+  if (Number(item.used_price) > 0) return { error: 'This item already has a second-hand option', status: 400 };
+  if (item.moved_to_invoice_at) return { error: 'This item is already on your invoice. Please call or WhatsApp us to change it.', status: 409 };
+  if (requested && !secondHandEligible(item)) return { error: 'A second-hand part is not available for this item', status: 400 };
+  if (requested && item.used_unavailable_at) return { error: 'We have already checked: no second-hand part is available for this item', status: 409 };
+  db.prepare("UPDATE invoice_items SET used_requested_at = CASE WHEN ? THEN COALESCE(used_requested_at, datetime('now')) ELSE NULL END WHERE id = ?").run(
+    requested ? 1 : 0,
+    itemId,
+  );
+  return { ok: true };
+}
+
+/** Staff: no second-hand part could be found for this line (or undo that). */
+export function markUsedUnavailable(itemId, unavailable) {
+  db.prepare("UPDATE invoice_items SET used_unavailable_at = CASE WHEN ? THEN datetime('now') ELSE NULL END WHERE id = ?").run(unavailable ? 1 : 0, itemId);
 }

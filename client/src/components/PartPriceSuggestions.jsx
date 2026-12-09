@@ -227,6 +227,41 @@ export function UsedOptionTag({ item, onChanged, readOnly = false }) {
       alert(e.message);
     }
   };
+  const setUnavailable = async (v) => {
+    try {
+      await api.invoices.updateItem(item.invoice_id, item.id, { used_unavailable: v });
+      onChanged?.();
+    } catch (e) {
+      alert(e.message);
+    }
+  };
+  if (!has && item.used_requested_at && !item.used_unavailable_at) {
+    return readOnly ? (
+      <span className="used-tag used-asked">Customer asked for 2nd-hand</span>
+    ) : (
+      <span className="used-asked-wrap">
+        <button type="button" className="used-tag used-btn used-asked" onClick={edit} title="Add the second-hand price you found; the customer then chooses new or second-hand">
+          ♻ Customer asked for 2nd-hand: add price
+        </button>
+        <button
+          type="button"
+          className="used-add"
+          onClick={() => window.confirm('Tell the customer no second-hand part is available for this line?') && setUnavailable(true)}
+        >
+          None available
+        </button>
+      </span>
+    );
+  }
+  if (!has && item.used_unavailable_at) {
+    return readOnly ? (
+      <span className="used-tag">No 2nd-hand available</span>
+    ) : (
+      <button type="button" className="used-tag used-btn" onClick={() => setUnavailable(false)} title="Undo: the customer can ask again">
+        No 2nd-hand available ✕
+      </button>
+    );
+  }
   if (!has) {
     return readOnly ? null : (
       <button type="button" className="used-add" onClick={edit} title="Offer the customer a second-hand part as a cheaper option">

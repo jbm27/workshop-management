@@ -1399,6 +1399,8 @@ tr.lp-row:hover > td { background: #fafaf8; }
 .cf-portal .cf-est-note { display: flex; flex-direction: column; gap: 0.2rem; margin: 0.75rem 0; padding: 0.65rem 0.8rem; background: #fff8e6; border: 1px solid #f0c36d; border-radius: 10px; font-size: 0.86rem; }
 .cf-portal .cf-est-note strong { color: #92400e; }
 .used-tag { display: inline-block; margin-left: 0.35rem; font-size: 0.7rem; font-weight: 700; padding: 0.05rem 0.45rem; border-radius: 999px; background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; vertical-align: middle; }
+.used-tag.used-asked { background: #fff7ed; color: #9a3412; border-color: #fdba74; font-weight: 700; }
+.used-asked-wrap { display: inline-flex; gap: 0.3rem; align-items: center; flex-wrap: wrap; }
 .used-btn { cursor: pointer; font-family: inherit; line-height: 1.4; }
 .used-add { margin-left: 0.35rem; font-size: 0.72rem; background: none; border: 0; padding: 0; color: var(--text-muted); text-decoration: underline; cursor: pointer; }
 .cf-portal .cf-used { min-width: 12.5rem; margin-top: 0.45rem; border: 1px solid #c7d2fe; background: #f5f7ff; border-radius: 10px; padding: 0.45rem 0.65rem; font-size: 0.86rem; max-width: 30rem; }
@@ -1410,6 +1412,11 @@ tr.lp-row:hover > td { background: #fafaf8; }
 .cf-portal .cf-used-opt:not(.on):disabled { opacity: 0.6; }
 .cf-portal .cf-used-radio { color: #3730a3; }
 .cf-portal .cf-used-sub { display: block; font-size: 0.78rem; color: #666; }
+.cf-portal .cf-used-ask { display: block; width: fit-content; max-width: 100%; margin-top: 0.4rem; font: inherit; font-size: 0.82rem; color: #3730a3; background: #f5f7ff; border: 1px dashed #a5b4fc; border-radius: 12px; padding: 0.25rem 0.7rem; cursor: pointer; text-align: left; }
+.cf-portal .cf-used-ask:hover { background: #e0e7ff; }
+.cf-portal .cf-used-asked { display: flex; flex-direction: column; gap: 0.15rem; align-items: flex-start; }
+.cf-portal .cf-used-asked strong { color: #3730a3; font-size: 0.86rem; }
+.cf-portal .cf-used-note { margin: 0.35rem 0 0; font-size: 0.8rem; color: #666; }
 .cf-portal .cf-used-warn { margin: 0.45rem 0 0; font-size: 0.8rem; color: #92400e; }
 .pp-src { font-size: 0.7rem; font-weight: 600; padding: 0 0.35rem; border-radius: 999px; background: #f1f1f1; color: #666; }
 .pp-src.ours { background: #e0f2fe; color: #075985; }

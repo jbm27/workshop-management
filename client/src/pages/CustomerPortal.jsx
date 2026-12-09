@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
+import { secondHandEligible, roughSecondHandPrice } from '../utils/partPriceText';
 import { Routes, Route, useParams, Link } from 'react-router-dom';
 import { api } from '../api';
 import { testDriveComputedRows, handoverComputed, formatKmDelta } from '../utils/jobMileageFuel';
@@ -1167,6 +1168,19 @@ function PortalStandaloneDocument() {
     }
   };
 
+  const requestUsedPart = async (quoteId, itemId, requested) => {
+    if (!token) return;
+    try {
+      setSaving(true);
+      await api.customerPortal.requestUsedPart(token, quoteId, itemId, requested);
+      await reload();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const approveAllQuote = async (quoteId) => {
     if (!token) return;
     try {
@@ -1217,6 +1231,7 @@ function PortalStandaloneDocument() {
           allowApprove={allowQuoteApproval}
           onToggleApprove={toggleApprove}
           onChooseCondition={chooseCondition}
+          onRequestUsed={requestUsedPart}
           onApproveAllQuote={approveAllQuote}
           token={token}
         />
@@ -1297,6 +1312,19 @@ function PortalJobDetail() {
     try {
       setSaving(true);
       await api.customerPortal.chooseCondition(token, quoteId, itemId, condition);
+      await reload();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const requestUsedPart = async (quoteId, itemId, requested) => {
+    if (!token) return;
+    try {
+      setSaving(true);
+      await api.customerPortal.requestUsedPart(token, quoteId, itemId, requested);
       await reload();
     } catch (err) {
       alert(err.message);
@@ -1413,6 +1441,7 @@ function PortalJobDetail() {
           allowApprove={allowQuoteApproval}
           onToggleApprove={toggleApprove}
           onChooseCondition={chooseCondition}
+          onRequestUsed={requestUsedPart}
           onApproveAllQuote={approveAllQuote}
           showVehicleTested
           vehicleTestedAt={job.vehicle_tested_at}
@@ -1708,7 +1737,55 @@ function UsedPartChoice({ item, canChoose, onChoose }) {
   );
 }
 
-function QuoteSection({ quote, invoice = null, allowApprove, onToggleApprove, onChooseCondition, onApproveAllQuote, showVehicleTested = false, vehicleTestedAt = null, token = null }) {
+/**
+ * "Ask for a second-hand part" on a quote item that has no second-hand option yet, with a rough price.
+ * Once asked, we check and add the real second-hand price (then UsedPartChoice shows), or say there is none.
+ */
+function UsedPartRequest({ item, canRequest, onRequest }) {
+  if (!secondHandEligible(item)) return null;
+  const qty = Number(item.quantity) || 1;
+  const [lo, hi] = roughSecondHandPrice(item.unit_price);
+  const each = qty !== 1 ? ' each' : '';
+  if (item.used_unavailable_at && canRequest) {
+    return <p className="cf-used-note">No second-hand part available for this one, sorry. The new part is quoted above.</p>;
+  }
+  if (item.used_requested_at && canRequest) {
+    return (
+      <div className="cf-used cf-used-asked">
+        <strong>✓ Second-hand part requested</strong>
+        <span className="cf-used-sub">
+          Roughly {kes(lo)}–{kes(hi).replace('KES ', '')}
+          {each}. We're checking availability and will put the real price here for you to choose.
+        </span>
+        <button type="button" className="cf-change" onClick={() => onRequest(false)}>
+          Cancel request
+        </button>
+      </div>
+    );
+  }
+  if (!canRequest) return null;
+  return (
+    <button
+      type="button"
+      className="cf-used-ask"
+      onClick={() => {
+        if (
+          !window.confirm(
+            `Ask us for a second-hand "${item.description}"?\n\nRoughly ${kes(lo)}–${kes(hi).replace('KES ', '')}${each} (ex VAT), if we can find one. ` +
+              'Second-hand parts may not last as long as new and have a limited warranty.\n\nWe will check and put the real price on your quote.',
+          )
+        )
+          return;
+        onRequest(true);
+      }}
+    >
+      ♻ Request second-hand · roughly {kes(lo)}–{kes(hi).replace('KES ', '')}
+      {each}
+    </button>
+  );
+}
+
+function QuoteSection({ quote, invoice = null, allowApprove, onToggleApprove, onChooseCondition, onRequestUsed, onApproveAllQuote, showVehicleTested = false, vehicleTestedAt = null, token = null }) {
   // The labour line isn't approved item by item, so it isn't counted as waiting for approval. Nor is an
   // item the workshop already put on the invoice: it's being done, so it isn't asked about again.
   const quotePendingCount = quoteItemsAwaiting(quote, invoice);
@@ -1873,6 +1950,13 @@ function QuoteSection({ quote, invoice = null, allowApprove, onToggleApprove, on
                         item={item}
                         canChoose={!!allowApprove && !isQuoteLineApproved(item) && !!onChooseCondition}
                         onChoose={(c) => onChooseCondition(quote.id, item.id, c)}
+                      />
+                    )}
+                    {!(Number(item.used_price) > 0) && (
+                      <UsedPartRequest
+                        item={item}
+                        canRequest={!!allowApprove && !isQuoteLineApproved(item) && !item.declined_at && !item.moved_to_invoice_at && !quoteLineOnInvoice(item, invoice) && !!onRequestUsed}
+                        onRequest={(requested) => onRequestUsed(quote.id, item.id, requested)}
                       />
                     )}
                   </td>

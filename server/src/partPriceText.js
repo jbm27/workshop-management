@@ -303,3 +303,24 @@ export function rankPartPrices(all, vocab, { q, make, model, limit = 6, includeO
   if (genuine && !top.includes(genuine)) top[top.length - 1] = genuine;
   return { query: q, options: top, other_makes: includeOther ? 0 : otherMakes, spellings, make: target.make, family: target.family };
 }
+
+/* ---------- Second-hand parts ---------- */
+
+/** Lines a second-hand part makes no sense for (labour, services, fluids, consumables, small fixings). */
+const NOT_SECOND_HAND = /labou?r|service|diagnos|alignment|balanc|inspect|test|scan|cod(e|ing)|program|\bfees?\b|\bcharges?\b|transport|\btow(ing)?\b|sublet|wash|polish|paint|spray|weld|oil|fluid|coolant|filter|grease|sealant|gasket|seal\b|o-?ring|bolt|nut\b|screw|clip|washer|bulb|fuse|wiper|tyre|tire|refill|gas\b|consumable|battery|brake pad|pads\b|disc pad|shoe|belt|hose|plug|cable tie|tape|glue|\brags?\b|cleaner|degreaser|additive/i;
+
+/** Can the customer ask for a second-hand version of this quote line? */
+export function secondHandEligible(item) {
+  const type = String(item?.type || '').toLowerCase();
+  if (type === 'labour' || type === 'header') return false;
+  if (!(Number(item?.unit_price) > 0)) return false;
+  return !NOT_SECOND_HAND.test(String(item?.description || ''));
+}
+
+/** Rough second-hand price range: a share of the new price, rounded to KES 100. */
+export const SECOND_HAND_SHARE = [0.4, 0.6];
+export function roughSecondHandPrice(newPrice) {
+  const p = Number(newPrice) || 0;
+  const r = (x) => Math.max(100, Math.round((p * x) / 100) * 100);
+  return [r(SECOND_HAND_SHARE[0]), r(SECOND_HAND_SHARE[1])];
+}

@@ -345,6 +345,8 @@ CREATE TABLE IF NOT EXISTS invoice_items (
   used_price REAL,
   new_price REAL,
   part_condition TEXT NOT NULL DEFAULT 'new',
+  used_requested_at TEXT,
+  used_unavailable_at TEXT,
   created_at TEXT DEFAULT (datetime('now'))
 );
 

@@ -391,6 +391,9 @@ export const api = {
     /** Customer picks a new or second-hand part on a quote item that offers both. */
     chooseCondition: (token, quoteId, itemId, condition) =>
       api.post(`/customer-portal/${encodeURIComponent(token)}/quotes/${quoteId}/items/${itemId}/condition`, { condition }),
+    /** Customer asks for a second-hand part on a quote item (requested: false cancels the request). */
+    requestUsedPart: (token, quoteId, itemId, requested = true) =>
+      api.post(`/customer-portal/${encodeURIComponent(token)}/quotes/${quoteId}/items/${itemId}/used-request`, { requested }),
     approveAllQuote: (token, quoteId) =>
       api.post(`/customer-portal/${encodeURIComponent(token)}/quotes/${quoteId}/approve-all`, {}),
     submitPaymentClaim: (token, invoiceId, data) =>

@@ -448,6 +448,11 @@ function migrate(db) {
     for (const [col, type] of [['used_price', 'REAL'], ['new_price', 'REAL'], ['part_condition', "TEXT NOT NULL DEFAULT 'new'"]]) {
       if (iiCols.length && !iiCols.includes(col)) db.run(`ALTER TABLE invoice_items ADD COLUMN ${col} ${type}`);
     }
+    // Customer asked for a second-hand part from the portal (used_requested_at); staff either add a
+    // second-hand price (used_price) or mark that none is available (used_unavailable_at).
+    for (const col of ['used_requested_at', 'used_unavailable_at']) {
+      if (iiCols.length && !iiCols.includes(col)) db.run(`ALTER TABLE invoice_items ADD COLUMN ${col} TEXT`);
+    }
     // 1 = the unit price is an estimate from past prices (shown as "(est.)" with a "prices may vary" note)
     if (iiCols.length && !iiCols.includes('price_estimated')) {
       db.run('ALTER TABLE invoice_items ADD COLUMN price_estimated INTEGER NOT NULL DEFAULT 0');

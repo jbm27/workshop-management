@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { setUsedOption, syncNewPriceAfterEdit } from '../quoteLineCondition.js';
+import { setUsedOption, markUsedUnavailable, syncNewPriceAfterEdit } from '../quoteLineCondition.js';
 import { db, transactionSync } from '../db.js';
 import { config } from '../config.js';
 import {
@@ -1061,6 +1061,8 @@ invoicesRouter.patch('/:id/items/:itemId', (req, res) => {
   // Second-hand option: { used_price: 12000 } adds / changes it, { used_price: null } removes it.
   syncNewPriceAfterEdit(req.params.itemId);
   if (req.body.used_price !== undefined && inv.type === 'quote') setUsedOption(req.params.itemId, req.body.used_price);
+  // { used_unavailable: true }: we looked, no second-hand part is available (the customer sees this in the portal).
+  if (req.body.used_unavailable !== undefined && inv.type === 'quote') markUsedUnavailable(req.params.itemId, !!req.body.used_unavailable);
   // Staff can tick / untick "estimated price" (e.g. once the supplier confirms the real price).
   if (req.body.price_estimated !== undefined) {
     const est = req.body.price_estimated ? 1 : 0;
