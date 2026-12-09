@@ -4,6 +4,7 @@ import { requireAdminAuth } from '../auth.js';
 import { computeInvoiceFinancials, pct } from '../invoiceFinancials.js';
 import { refreshInvoiceTotalsFromLineItems } from '../jobInvoiceLabour.js';
 import { collectRepeatJobIdsUnderRoot, loadInvoiceItemsByInvoiceIds } from './reports.js';
+import { appendLimitOffset, parseLimitOffset } from '../listQuery.js';
 
 export const vehiclesRouter = Router();
 
@@ -216,24 +217,31 @@ vehiclesRouter.get('/:id/service-history', requireAdminAuth, (req, res) => {
 vehiclesRouter.get('/', (req, res) => {
   const q = (req.query.q || '').trim();
   const customerId = req.query.customer_id;
-  let stmt, rows;
+  const paging = parseLimitOffset(req.query, {
+    defaultLimit: customerId ? 500 : 2000,
+    maxLimit: 5000,
+  });
+  let sql;
+  let params = [];
   if (customerId) {
-    stmt = db.prepare('SELECT v.*, c.name as customer_name FROM vehicles v LEFT JOIN customers c ON v.customer_id = c.id WHERE v.customer_id = ? ORDER BY v.created_at DESC');
-    rows = stmt.all(customerId);
+    sql =
+      'SELECT v.*, c.name as customer_name FROM vehicles v LEFT JOIN customers c ON v.customer_id = c.id WHERE v.customer_id = ? ORDER BY v.created_at DESC';
+    params = [customerId];
   } else if (q) {
-    stmt = db.prepare(`
+    sql = `
       SELECT v.*, c.name as customer_name FROM vehicles v
       LEFT JOIN customers c ON v.customer_id = c.id
       WHERE v.registration LIKE ? OR v.make LIKE ? OR v.model LIKE ? OR (c.name LIKE ?)
       ORDER BY v.created_at DESC
-    `);
+    `;
     const like = `%${q}%`;
-    rows = stmt.all(like, like, like, like);
+    params = [like, like, like, like];
   } else {
-    stmt = db.prepare('SELECT v.*, c.name as customer_name FROM vehicles v LEFT JOIN customers c ON v.customer_id = c.id ORDER BY v.created_at DESC');
-    rows = stmt.all();
+    sql =
+      'SELECT v.*, c.name as customer_name FROM vehicles v LEFT JOIN customers c ON v.customer_id = c.id ORDER BY v.created_at DESC';
   }
-  res.json(rows);
+  const paged = appendLimitOffset(sql, params, paging);
+  res.json(db.prepare(paged.sql).all(...paged.params));
 });
 
 vehiclesRouter.get('/:id', (req, res) => {

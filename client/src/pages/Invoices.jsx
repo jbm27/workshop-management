@@ -61,7 +61,7 @@ export default function Invoices() {
 
   const load = () =>
     api.invoices
-      .list({ type: type || undefined, q: search.trim() || undefined })
+      .list({ type: type || undefined, q: search.trim() || undefined, limit: 200 })
       .then(setList)
       .catch(console.error)
       .finally(() => setLoading(false));
@@ -73,9 +73,14 @@ export default function Invoices() {
   }, [type, search]);
 
   useEffect(() => {
-    api.customers.list().then(setCustomers).catch(console.error);
-    api.vehicles.list().then(setVehicles).catch(console.error);
-  }, []);
+    if (modal !== 'create') return;
+    if (!customers.length) {
+      api.customers.list({ limit: 2000 }).then(setCustomers).catch(console.error);
+    }
+    if (!vehicles.length) {
+      api.vehicles.list({ limit: 2000 }).then(setVehicles).catch(console.error);
+    }
+  }, [modal, customers.length, vehicles.length]);
 
   const openCreate = () => {
     setForm(emptyCreateForm());
@@ -270,6 +275,13 @@ export default function Invoices() {
             <tbody>
               {loading && <tr><td colSpan={8}>Loading…</td></tr>}
               {!loading && list.length === 0 && <tr><td colSpan={8} className="empty">No invoices or quotes</td></tr>}
+              {!loading && list.length >= 200 && (
+                <tr>
+                  <td colSpan={8} style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                    Showing the 200 most recent. Refine with search or type filter to find older documents.
+                  </td>
+                </tr>
+              )}
               {!loading && list.map((i) => {
                 const isInv = i.type === 'invoice';
                 const bal = isInv ? Number(i.balance) : null;

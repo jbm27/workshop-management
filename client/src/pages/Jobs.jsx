@@ -68,6 +68,8 @@ export default function Jobs() {
   const { admin } = useAdmin();
   const isMechanic = Boolean(admin?.is_mechanic);
   const [list, setList] = useState([]);
+  const [completedJobs, setCompletedJobs] = useState([]);
+  const [cancelledJobs, setCancelledJobs] = useState([]);
   const [vehicles, setVehicles] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [status, setStatus] = useState('');
@@ -81,6 +83,8 @@ export default function Jobs() {
   const [relatedJobOptions, setRelatedJobOptions] = useState([]);
   const [showCompletedJobs, setShowCompletedJobs] = useState(false);
   const [showCancelledJobs, setShowCancelledJobs] = useState(false);
+  const [loadingCompleted, setLoadingCompleted] = useState(false);
+  const [loadingCancelled, setLoadingCancelled] = useState(false);
   const [form, setForm] = useState({
     customerId: '',
     vehicleId: '',
@@ -111,8 +115,15 @@ export default function Jobs() {
 
   const load = () => {
     setLoadError('');
+    const params = {
+      status: status || undefined,
+      q: q || undefined,
+      limit: 500,
+    };
+    // Default board = open workshop jobs only (not 9k completed history).
+    if (!status && !q) params.scope = 'active';
     return api.jobs
-      .list({ status: status || undefined, q: q || undefined })
+      .list(params)
       .then((rows) => {
         setList(rows);
         setLoadError('');
@@ -130,15 +141,43 @@ export default function Jobs() {
 
   useEffect(() => {
     setLoading(true);
+    setShowCompletedJobs(false);
+    setShowCancelledJobs(false);
+    setCompletedJobs([]);
+    setCancelledJobs([]);
     const t = setTimeout(load, 300);
     return () => clearTimeout(t);
   }, [status, q]);
 
   useEffect(() => {
-    if (isMechanic) return;
-    api.vehicles.list().then(setVehicles).catch(console.error);
-    api.customers.list().then(setCustomers).catch(console.error);
-  }, [isMechanic]);
+    if (modal !== 'create' || isMechanic) return;
+    if (!customers.length) {
+      api.customers.list({ limit: 2000 }).then(setCustomers).catch(console.error);
+    }
+    if (!vehicles.length) {
+      api.vehicles.list({ limit: 2000 }).then(setVehicles).catch(console.error);
+    }
+  }, [modal, isMechanic, customers.length, vehicles.length]);
+
+  useEffect(() => {
+    if (!showCompletedJobs || status || q) return;
+    setLoadingCompleted(true);
+    api.jobs
+      .list({ status: 'completed', limit: 200 })
+      .then(setCompletedJobs)
+      .catch(() => setCompletedJobs([]))
+      .finally(() => setLoadingCompleted(false));
+  }, [showCompletedJobs, status, q]);
+
+  useEffect(() => {
+    if (!showCancelledJobs || status || q) return;
+    setLoadingCancelled(true);
+    api.jobs
+      .list({ status: 'cancelled', limit: 200 })
+      .then(setCancelledJobs)
+      .catch(() => setCancelledJobs([]))
+      .finally(() => setLoadingCancelled(false));
+  }, [showCancelledJobs, status, q]);
 
   useEffect(() => {
     if (modal !== 'create' || !form.is_repeat_job) return;
@@ -319,12 +358,18 @@ export default function Jobs() {
   const showRepeatVehicleHandover =
     !form.is_repeat_job || (Boolean(form.related_job_id) && form.related_job_status !== 'in_progress');
   const repeatParentCompleted = form.is_repeat_job && form.related_job_status === 'completed';
-  const activeJobs = list.filter((j) => {
-    const s = String(j.status);
-    return s !== 'completed' && s !== 'cancelled';
-  });
-  const completedJobs = list.filter((j) => String(j.status) === 'completed');
-  const cancelledJobs = list.filter((j) => String(j.status) === 'cancelled');
+  const filteringByStatus = Boolean(status);
+  const activeJobs = filteringByStatus
+    ? list
+    : list.filter((j) => {
+        const s = String(j.status);
+        return s !== 'completed' && s !== 'cancelled';
+      });
+  const completedFromList = list.filter((j) => String(j.status) === 'completed');
+  const cancelledFromList = list.filter((j) => String(j.status) === 'cancelled');
+  const completedRows = filteringByStatus || q ? completedFromList : completedJobs;
+  const cancelledRows = filteringByStatus || q ? cancelledFromList : cancelledJobs;
+  const showHistorySections = !filteringByStatus && !q;
 
   return (
     <>
@@ -382,9 +427,14 @@ export default function Jobs() {
             </thead>
             <tbody>
               {loading && <tr><td colSpan={6}>Loading…</td></tr>}
-              {!loading && !loadError && activeJobs.length === 0 && completedJobs.length === 0 && cancelledJobs.length === 0 && <tr><td colSpan={6} className="empty">No jobs</td></tr>}
-              {!loading && activeJobs.length === 0 && (completedJobs.length > 0 || cancelledJobs.length > 0) && (
-                <tr><td colSpan={6} className="empty">No active jobs.</td></tr>
+              {!loading && !loadError && activeJobs.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="empty">
+                    {showHistorySections || completedRows.length > 0 || cancelledRows.length > 0
+                      ? 'No active jobs.'
+                      : 'No jobs'}
+                  </td>
+                </tr>
               )}
               {!loading && activeJobs.map((j) => (
                 <tr key={j.id}>
@@ -409,7 +459,7 @@ export default function Jobs() {
           </table>
         </div>
       </div>
-      {!loading && completedJobs.length > 0 && (
+      {!loading && showHistorySections && (
         <div className="card" style={{ marginTop: '1rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
             <h3 style={{ margin: 0 }}>Completed jobs</h3>
@@ -418,7 +468,7 @@ export default function Jobs() {
               className="btn"
               onClick={() => setShowCompletedJobs((v) => !v)}
             >
-              {showCompletedJobs ? 'Hide' : `Show (${completedJobs.length})`}
+              {showCompletedJobs ? 'Hide' : 'Show recent'}
             </button>
           </div>
           {showCompletedJobs && (
@@ -435,7 +485,13 @@ export default function Jobs() {
                   </tr>
                 </thead>
                 <tbody>
-                  {completedJobs.map((j) => (
+                  {loadingCompleted && (
+                    <tr><td colSpan={6} className="empty">Loading…</td></tr>
+                  )}
+                  {!loadingCompleted && completedRows.length === 0 && (
+                    <tr><td colSpan={6} className="empty">No completed jobs</td></tr>
+                  )}
+                  {!loadingCompleted && completedRows.map((j) => (
                     <tr key={j.id}>
                       <td>
                         <strong>{j.job_number}</strong>
@@ -456,11 +512,16 @@ export default function Jobs() {
                   ))}
                 </tbody>
               </table>
+              {!loadingCompleted && completedRows.length >= 200 && (
+                <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginTop: '0.65rem' }}>
+                  Showing the 200 most recent completed jobs. Use search or the status filter for older ones.
+                </p>
+              )}
             </div>
           )}
         </div>
       )}
-      {!loading && cancelledJobs.length > 0 && (
+      {!loading && showHistorySections && (
         <div className="card" style={{ marginTop: '1rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
             <h3 style={{ margin: 0 }}>Cancelled jobs</h3>
@@ -469,7 +530,7 @@ export default function Jobs() {
               className="btn"
               onClick={() => setShowCancelledJobs((v) => !v)}
             >
-              {showCancelledJobs ? 'Hide' : `Show (${cancelledJobs.length})`}
+              {showCancelledJobs ? 'Hide' : 'Show recent'}
             </button>
           </div>
           {showCancelledJobs && (
@@ -486,7 +547,13 @@ export default function Jobs() {
                   </tr>
                 </thead>
                 <tbody>
-                  {cancelledJobs.map((j) => (
+                  {loadingCancelled && (
+                    <tr><td colSpan={6} className="empty">Loading…</td></tr>
+                  )}
+                  {!loadingCancelled && cancelledRows.length === 0 && (
+                    <tr><td colSpan={6} className="empty">No cancelled jobs</td></tr>
+                  )}
+                  {!loadingCancelled && cancelledRows.map((j) => (
                     <tr key={j.id}>
                       <td>
                         <strong>{j.job_number}</strong>

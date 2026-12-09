@@ -40,6 +40,7 @@ import {
   restoreStockDeductionForInvoiceItem,
 } from '../invoiceStockDeduction.js';
 import { assertJobIntakeHandoverForInvoiceId, checkInvoicePdfAllowedForJobStatus } from '../jobCardRules.js';
+import { appendLimitOffset, parseLimitOffset } from '../listQuery.js';
 
 export const invoicesRouter = Router();
 
@@ -448,6 +449,10 @@ invoicesRouter.get('/', (req, res) => {
   const status = req.query.status;
   const job_id = req.query.job_id;
   const q = (req.query.q || '').trim();
+  // Per-job lookups (Job detail) stay uncapped; the global list defaults to a page size.
+  const paging = job_id
+    ? parseLimitOffset(req.query, { defaultLimit: 50, maxLimit: 500 })
+    : parseLimitOffset(req.query, { defaultLimit: 200, maxLimit: 2000 });
   let stmt = `
     SELECT i.*, c.name as customer_name, v.registration, v.make AS vehicle_make, v.model AS vehicle_model,
       j.job_number, j.description AS job_description,
@@ -482,17 +487,10 @@ invoicesRouter.get('/', (req, res) => {
     }
   }
   stmt += ' ORDER BY i.created_at DESC';
-  const rows = db.prepare(stmt).all(...params);
-  for (const row of rows) {
-    const totals = refreshInvoiceTotalsFromLineItems(row.id);
-    if (!totals) continue;
-    row.subtotal = totals.subtotal;
-    row.tax_amount = totals.tax_amount;
-    row.total = totals.total;
-    if (row.type === 'invoice') {
-      row.balance = Math.round((totals.total - (Number(row.amount_paid) || 0)) * 100) / 100;
-    }
-  }
+  // Trust stored invoice totals on list — refreshInvoiceTotalsFromLineItems is O(items) per row
+  // and was the main post-import hang (~10k invoices × line scans + optional full DB export).
+  const paged = appendLimitOffset(stmt, params, paging);
+  const rows = db.prepare(paged.sql).all(...paged.params);
   res.json(rows);
 });
 

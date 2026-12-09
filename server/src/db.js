@@ -12,6 +12,10 @@ let _db = null;
 let _SQL = null;
 /** mtime of dbPath after this process last loaded or saved it — used to avoid clobbering another process's write */
 let _diskMtimeMs = 0;
+/** Debounced persistence: mutations mark dirty; export+disk write runs on a short timer (or flush). */
+let _persistDirty = false;
+let _persistTimer = null;
+const PERSIST_DEBOUNCE_MS = Number(process.env.DB_PERSIST_DEBOUNCE_MS || 400);
 
 function getDb() {
   if (!_db) throw new Error('Database not initialised. Call initDb() first.');
@@ -72,6 +76,7 @@ function save(options = {}) {
         _db = new _SQL.Database(buf);
         migrate(_db);
         noteDiskMtime();
+        _persistDirty = false;
         return { bytes: st.size, skippedClobber: true };
       }
     }
@@ -85,11 +90,45 @@ function save(options = {}) {
   writeFileSync(tmp, buf);
   renameSync(tmp, dbPath);
   noteDiskMtime();
+  _persistDirty = false;
   return { bytes: buf.length, skippedClobber: false };
+}
+
+/** Schedule a disk flush soon — coalesces bursts of writes (login session, line edits, etc.). */
+function scheduleSave() {
+  _persistDirty = true;
+  if (_persistTimer != null) return;
+  const delay = Number.isFinite(PERSIST_DEBOUNCE_MS) && PERSIST_DEBOUNCE_MS >= 0 ? PERSIST_DEBOUNCE_MS : 400;
+  _persistTimer = setTimeout(() => {
+    _persistTimer = null;
+    if (!_persistDirty) return;
+    try {
+      save();
+    } catch (e) {
+      console.error('[workshop-db] Debounced save failed:', e?.message || e);
+    }
+  }, delay);
+  _persistTimer.unref?.();
+}
+
+/** Flush any pending debounced write immediately (shutdown / import APPLY). */
+export function flushPersist(options = {}) {
+  if (_persistTimer != null) {
+    clearTimeout(_persistTimer);
+    _persistTimer = null;
+  }
+  if (_persistDirty || options.force) {
+    return save({ force: Boolean(options.force) });
+  }
+  return { bytes: 0, skippedClobber: false, flushed: false };
 }
 
 /** Force-flush memory → DB_PATH (used by import APPLY). */
 export function persistDb() {
+  if (_persistTimer != null) {
+    clearTimeout(_persistTimer);
+    _persistTimer = null;
+  }
   return save({ force: true });
 }
 
@@ -1114,6 +1153,22 @@ function migrate(db) {
   } catch (e) {
     console.error('[workshop-db] quote_sequence_baseline_2438 migration:', e?.message || e);
   }
+
+  // List / join indexes for post-import scale (jobs ~9k, invoices ~10k, invoice_items ~50k+)
+  try {
+    db.run('CREATE INDEX IF NOT EXISTS idx_invoice_items_invoice ON invoice_items(invoice_id)');
+    db.run('CREATE INDEX IF NOT EXISTS idx_jobs_customer ON jobs(customer_id)');
+    db.run('CREATE INDEX IF NOT EXISTS idx_jobs_created ON jobs(created_at DESC)');
+    db.run('CREATE INDEX IF NOT EXISTS idx_jobs_status_created ON jobs(status, created_at DESC)');
+    db.run('CREATE INDEX IF NOT EXISTS idx_jobs_related ON jobs(related_job_id)');
+    db.run('CREATE INDEX IF NOT EXISTS idx_invoices_type_created ON invoices(type, created_at DESC)');
+    db.run('CREATE INDEX IF NOT EXISTS idx_invoices_status ON invoices(status)');
+    db.run('CREATE INDEX IF NOT EXISTS idx_invoices_created ON invoices(created_at DESC)');
+    db.run('CREATE INDEX IF NOT EXISTS idx_customers_name ON customers(name)');
+    db.run('CREATE INDEX IF NOT EXISTS idx_vehicles_registration ON vehicles(registration)');
+  } catch (e) {
+    console.error('[workshop-db] list-perf indexes:', e?.message || e);
+  }
 }
 
 /** Run work in one SQLite transaction without saving until commit (avoids partial writes mid-tx). */
@@ -1158,7 +1213,7 @@ export function transactionSync(fn) {
     } catch (_) {}
     throw e;
   } finally {
-    save();
+    scheduleSave();
   }
 }
 
@@ -1280,7 +1335,7 @@ export async function reloadDbFromDisk() {
 
 export { dbPath };
 
-// Proxy that wraps the db to add save() after run
+// Proxy that wraps the db to schedule a disk flush after mutations (debounced).
 export const db = {
   prepare(sql) {
     return {
@@ -1288,7 +1343,7 @@ export const db = {
       all(...params) { return all(sql, params); },
       run(...params) {
         const out = run(sql, params);
-        save();
+        scheduleSave();
         return out;
       },
     };

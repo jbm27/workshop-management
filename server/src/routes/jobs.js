@@ -27,6 +27,7 @@ import {
   checkRepeatVisitsFinishedForMother,
   loadJobForCardRules,
 } from '../jobCardRules.js';
+import { appendLimitOffset, parseLimitOffset } from '../listQuery.js';
 
 export const jobsRouter = Router();
 
@@ -285,24 +286,27 @@ jobsRouter.get('/', requireAdminAuth, (req, res) => {
   const isM = req.admin.is_mechanic;
   const status = req.query.status;
   const q = (req.query.q || '').trim();
-  let stmt, rows;
+  const scope = String(req.query.scope || '').trim().toLowerCase();
+  const paging = parseLimitOffset(req.query, { defaultLimit: 500, maxLimit: 2000 });
+  let sql;
+  let params = [];
   const taskCountSelect = '(SELECT COUNT(*) FROM job_tasks WHERE job_id = j.id) as task_count';
   const mechanicStatusFilter = isM ? `AND j.status IN ('in_progress','vehicle_released')` : '';
   if (isM && status && !MECHANIC_ALLOWED_JOB_STATUSES.includes(String(status))) {
     return res.json([]);
   }
   if (status) {
-    stmt = db.prepare(`
+    sql = `
       SELECT j.*, v.registration, v.make, v.model, c.name as customer_name, ${taskCountSelect}
       FROM jobs j
       JOIN vehicles v ON j.vehicle_id = v.id
       LEFT JOIN customers c ON j.customer_id = c.id
       WHERE j.status = ? ${mechanicStatusFilter}
       ORDER BY j.created_at DESC
-    `);
-    rows = stmt.all(status);
+    `;
+    params = [status];
   } else if (q) {
-    stmt = db.prepare(`
+    sql = `
       SELECT j.*, v.registration, v.make, v.model, c.name as customer_name, ${taskCountSelect}
       FROM jobs j
       JOIN vehicles v ON j.vehicle_id = v.id
@@ -312,20 +316,24 @@ jobsRouter.get('/', requireAdminAuth, (req, res) => {
         ${isM ? `AND j.status IN ('in_progress','vehicle_released')` : ''}
       GROUP BY j.id
       ORDER BY j.created_at DESC
-    `);
+    `;
     const like = `%${q}%`;
-    rows = stmt.all(like, like, like, like, like);
+    params = [like, like, like, like, like];
   } else {
-    stmt = db.prepare(`
+    const activeOnly = scope === 'active' || (!scope && !isM);
+    sql = `
       SELECT j.*, v.registration, v.make, v.model, c.name as customer_name, ${taskCountSelect}
       FROM jobs j
       JOIN vehicles v ON j.vehicle_id = v.id
       LEFT JOIN customers c ON j.customer_id = c.id
       WHERE 1=1 ${mechanicStatusFilter}
+        ${activeOnly ? `AND j.status NOT IN ('completed','cancelled')` : ''}
       ORDER BY j.created_at DESC
-    `);
-    rows = stmt.all();
+    `;
+    params = [];
   }
+  const paged = appendLimitOffset(sql, params, paging);
+  const rows = db.prepare(paged.sql).all(...paged.params);
   res.json(isM ? rows.map(stripJobForMechanic) : rows);
 });
 

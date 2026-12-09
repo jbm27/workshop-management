@@ -1,6 +1,6 @@
 import express from 'express';
 import cors from 'cors';
-import { initDb, db, reloadDbFromDisk, dbPath } from './db.js';
+import { initDb, db, reloadDbFromDisk, dbPath, flushPersist } from './db.js';
 import { customersRouter } from './routes/customers.js';
 import { vehiclesRouter } from './routes/vehicles.js';
 import { jobAttachmentsRouter } from './routes/jobAttachments.js';
@@ -147,3 +147,20 @@ initDb()
     console.error('Failed to initialise database:', err);
     process.exit(1);
   });
+
+function flushDbOnExit(signal) {
+  try {
+    flushPersist({ force: true });
+    console.log(`[workshop-db] Flushed pending writes on ${signal || 'exit'}`);
+  } catch (e) {
+    console.error('[workshop-db] Flush on exit failed:', e?.message || e);
+  }
+}
+
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, () => {
+    flushDbOnExit(signal);
+    process.exit(0);
+  });
+}
+process.on('beforeExit', () => flushDbOnExit('beforeExit'));
