@@ -23,6 +23,9 @@ import { config } from './config.js';
 const app = express();
 app.use(cors());
 
+/** False until sql.js has loaded workshop.db — listen starts before this so Railway gets a response. */
+let dbReady = false;
+
 app.use((req, _res, next) => {
   if (req.path.startsWith('/iclock')) {
     console.log(`[scanner-http] ${req.method} ${req.originalUrl}`);
@@ -30,8 +33,30 @@ app.use((req, _res, next) => {
   next();
 });
 
+function healthPayload() {
+  return {
+    ok: true,
+    service: 'workshop-api',
+    ready: dbReady,
+    db: dbPath,
+  };
+}
+
+// Health before DB load so Railway proxy / healthchecks get a TCP+HTTP response during sql.js boot.
+app.get('/api/health', (req, res) => res.json(healthPayload()));
+app.get('/', (req, res) => res.json(healthPayload()));
+
 app.use('/iclock', express.text({ type: '*/*', limit: '2mb' }), iclockRouter);
 app.use(express.json());
+
+app.use((req, res, next) => {
+  if (dbReady) return next();
+  if (req.path === '/api/health' || req.path === '/') return next();
+  return res.status(503).json({
+    error: 'Database is still loading. Retry in a few seconds.',
+    ready: false,
+  });
+});
 
 app.use('/api/customers', customersRouter);
 app.use('/api/vehicles', vehiclesRouter);
@@ -44,42 +69,56 @@ app.use('/api/stock', stockRouter);
 app.use('/api/suppliers', suppliersRouter);
 app.use('/api/lpo-ipr', lpoIprRouter);
 app.use('/api/reports', reportsRouter);
-  app.use('/api/customer-portal', customerPortalRouter);
+app.use('/api/customer-portal', customerPortalRouter);
 app.use('/api/admin', adminRouter);
 app.use('/api/public/lpo-verify', publicLpoVerifyRouter);
 app.use('/api/attendance', attendanceRouter);
 
-app.get('/api/health', (req, res) => res.json({ ok: true, service: 'workshop-api' }));
+app.post('/api/reload-db', async (req, res) => {
+  if (!dbReady) return res.status(503).json({ error: 'Database is still loading' });
+  const lockedDown =
+    process.env.NODE_ENV === 'production' && process.env.ALLOW_DB_RELOAD !== '1';
+  if (lockedDown) {
+    return res.status(403).json({
+      error: 'Reload is disabled in production unless you set ALLOW_DB_RELOAD=1.',
+    });
+  }
+  try {
+    await reloadDbFromDisk();
+    const c = db.prepare('SELECT COUNT(*) as n FROM customers').get().n;
+    const v = db.prepare('SELECT COUNT(*) as n FROM vehicles').get().n;
+    const s = db.prepare('SELECT COUNT(*) as n FROM suppliers').get().n;
+    const j = db.prepare('SELECT COUNT(*) as n FROM jobs').get().n;
+    console.log(`[workshop-db] Reloaded from disk: customers=${c}, vehicles=${v}, suppliers=${s}, jobs=${j}`);
+    res.json({ ok: true, customers: c, vehicles: v, suppliers: s, jobs: j });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
 
-initDb().then(() => {
-  const cust = db.prepare('SELECT COUNT(*) as n FROM customers').get().n;
-  const veh = db.prepare('SELECT COUNT(*) as n FROM vehicles').get().n;
-  const sup = db.prepare('SELECT COUNT(*) as n FROM suppliers').get().n;
-  console.log(`[workshop-db] File: ${dbPath}`);
-  console.log(`[workshop-db] Loaded: customers=${cust}, vehicles=${veh}, suppliers=${sup}`);
+// Bind on all interfaces immediately (Railway needs 0.0.0.0 — "localhost" in old logs was only the message text,
+// but listen used to wait until after initDb, leaving the proxy with nothing to connect to → 502).
+const listenHost = process.env.LISTEN_HOST || '0.0.0.0';
+app.listen(config.port, listenHost, () => {
+  console.log(`[workshop-api] Listening on http://${listenHost}:${config.port}`);
+  console.log(`[workshop-api] DB file will load from: ${dbPath}`);
+  console.log('[workshop-api] Health: GET /api/health (ready=false until DB loaded)');
+});
 
-  app.post('/api/reload-db', async (req, res) => {
-    const lockedDown =
-      process.env.NODE_ENV === 'production' && process.env.ALLOW_DB_RELOAD !== '1';
-    if (lockedDown) {
-      return res.status(403).json({
-        error: 'Reload is disabled in production unless you set ALLOW_DB_RELOAD=1.',
-      });
-    }
-    try {
-      await reloadDbFromDisk();
-      const c = db.prepare('SELECT COUNT(*) as n FROM customers').get().n;
-      const v = db.prepare('SELECT COUNT(*) as n FROM vehicles').get().n;
-      const s = db.prepare('SELECT COUNT(*) as n FROM suppliers').get().n;
-      console.log(`[workshop-db] Reloaded from disk: customers=${c}, vehicles=${v}, suppliers=${s}`);
-      res.json({ ok: true, customers: c, vehicles: v, suppliers: s });
-    } catch (e) {
-      res.status(500).json({ error: e.message });
-    }
-  });
+initDb()
+  .then(() => {
+    const cust = db.prepare('SELECT COUNT(*) as n FROM customers').get().n;
+    const veh = db.prepare('SELECT COUNT(*) as n FROM vehicles').get().n;
+    const sup = db.prepare('SELECT COUNT(*) as n FROM suppliers').get().n;
+    const jobs = db.prepare('SELECT COUNT(*) as n FROM jobs').get().n;
+    const inv = db.prepare('SELECT COUNT(*) as n FROM invoices').get().n;
+    console.log(`[workshop-db] File: ${dbPath}`);
+    console.log(
+      `[workshop-db] Loaded: customers=${cust}, vehicles=${veh}, suppliers=${sup}, jobs=${jobs}, invoices=${inv}`,
+    );
+    dbReady = true;
+    console.log('[workshop-api] Ready to serve requests');
 
-  app.listen(config.port, () => {
-    console.log(`Workshop API running at http://localhost:${config.port}`);
     if (cust === 0 && veh === 0) {
       console.log(
         '[workshop-db] Lists are empty in this process. If you ran an import, restart the API or POST /api/reload-db with ALLOW_DB_RELOAD=1.',
@@ -103,8 +142,8 @@ initDb().then(() => {
         console.error('[attendance] Auto clock-out check failed:', e);
       }
     }, autoClockOutIntervalMs).unref?.();
+  })
+  .catch((err) => {
+    console.error('Failed to initialise database:', err);
+    process.exit(1);
   });
-}).catch((err) => {
-  console.error('Failed to initialise database:', err);
-  process.exit(1);
-});
