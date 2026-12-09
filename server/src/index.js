@@ -17,6 +17,7 @@ import { publicLpoVerifyRouter } from './routes/publicLpoVerify.js';
 import { iclockRouter } from './routes/iclock.js';
 import { attendanceRouter } from './routes/attendance.js';
 import { fleetRouter } from './routes/fleet.js';
+import { partPricesRouter } from './routes/partPrices.js';
 import { applyAutoClockOuts } from './services/attendanceService.js';
 import { config } from './config.js';
 
@@ -41,6 +42,7 @@ app.use('/api/jobs', jobsRouter);
 app.use('/api/invoices', invoicesRouter);
 app.use('/api/job-types', jobTypesRouter);
 app.use('/api/stock', stockRouter);
+app.use('/api/part-prices', partPricesRouter);
 app.use('/api/suppliers', suppliersRouter);
 app.use('/api/lpo-ipr', lpoIprRouter);
 app.use('/api/reports', reportsRouter);

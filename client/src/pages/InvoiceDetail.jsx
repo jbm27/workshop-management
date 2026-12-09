@@ -4,6 +4,7 @@ import { api } from '../api';
 import JobInvoiceLpoIprPanel from '../components/JobInvoiceLpoIprPanel';
 import InvoiceLineVatSelect from '../components/InvoiceLineVatSelect';
 import StockItemSearchInput from '../components/StockItemSearchInput';
+import PartPriceSuggestions, { estimateNote, EstimateTag } from '../components/PartPriceSuggestions';
 import { useAdmin } from '../auth/AdminContext';
 import { formatStockItemLabel } from '../utils/stockItemLabel';
 import { invoiceLineNet, invoiceLineVat, invoiceVatLabel, computeInvoiceTotalsFromLines, vatFromFormData, vatFromElementIds, vatModeFromLine } from '../utils/invoiceLineVat';
@@ -247,6 +248,8 @@ export default function InvoiceDetail() {
         discount_percent: readLineDiscountPercent(null) || Number(fd.get('discount_percent')) || 0,
         stock_item_id: quoteLineDraft.stockItemId || undefined,
         type: quoteLineDraft.stockItemId ? 'part' : undefined,
+        price_estimated: quoteLineDraft.estimated ? 1 : undefined,
+        price_estimate_note: quoteLineDraft.estimated && quoteLineDraft.estimate ? estimateNote(quoteLineDraft.estimate) : undefined,
         ...vat,
       });
       if (added?.stock_warning) alert(`Line added, but stock wasn't updated: ${added.stock_warning}`);
@@ -738,6 +741,21 @@ export default function InvoiceDetail() {
               </div>
             </div>
             <InvoiceLineSubtextField />
+            <PartPriceSuggestions
+              query={quoteLineDraft.query}
+              invoiceId={id}
+              disabled={!!quoteLineDraft.stockItemId}
+              picked={quoteLineDraft.estimated ? quoteLineDraft.estimate : null}
+              onPick={(o) => setQuoteLineDraft((d) => ({ ...d, unitPrice: String(o.price), estimate: o, estimated: true }))}
+            />
+            <label className="pp-est-row">
+              <input
+                type="checkbox"
+                checked={!!quoteLineDraft.estimated}
+                onChange={(e) => setQuoteLineDraft((d) => ({ ...d, estimated: e.target.checked }))}
+              />
+              Estimated price: show it as (est.) with the “prices may vary” note on the quote
+            </label>
           </form>
         )}
         {canEditQuoteLines && addQuoteHeader && (
@@ -957,6 +975,7 @@ export default function InvoiceDetail() {
                     )}
                     <td>
                       {labour ? <strong>Labour</strong> : it.description}
+                      {isQuote && <EstimateTag item={it} onCleared={refresh} readOnly={!canEditQuoteLines} />}
                       <InvoiceLineSubtextView subtext={it.subtext} />
                       {!isQuote && Number(it.lpo_line_count) > 0 && (
                         <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>

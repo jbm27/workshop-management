@@ -315,6 +315,14 @@ export const api = {
     addPayment: (id, data) => api.post(`/suppliers/${id}/payments`, data),
     deletePayment: (supplierId, paymentId) => api.delete(`/suppliers/${supplierId}/payments/${paymentId}`),
   },
+  partPrices: {
+    /** Past prices for a part ({ q, invoice_id | job_id | vehicle_id }), grouped by supplier. */
+    search: (params) => {
+      const sp = new URLSearchParams();
+      for (const [k, v] of Object.entries(params || {})) if (v != null && v !== '') sp.set(k, v);
+      return api.get(`/part-prices?${sp.toString()}`);
+    },
+  },
   stock: {
     list: (params) => {
       const sp = new URLSearchParams();

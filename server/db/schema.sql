@@ -340,6 +340,8 @@ CREATE TABLE IF NOT EXISTS invoice_items (
   moved_to_invoice_at TEXT,
   declined_at TEXT,
   quote_item_id INTEGER,
+  price_estimated INTEGER NOT NULL DEFAULT 0,
+  price_estimate_note TEXT,
   created_at TEXT DEFAULT (datetime('now'))
 );
 

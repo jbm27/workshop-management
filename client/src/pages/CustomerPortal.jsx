@@ -1771,6 +1771,11 @@ function QuoteSection({ quote, invoice = null, allowApprove, onToggleApprove, on
                   </td>
                   <td>
                     {item.description}
+                    {Number(item.price_estimated) === 1 && (
+                      <span className="cf-est" title="Estimated price: may vary once our supplier confirms it">
+                        {' '}(est.) estimated price
+                      </span>
+                    )}
                     <InvoiceLineSubtextView subtext={item.subtext} />
                   </td>
                   <td style={{ textAlign: 'right' }}>{qty}</td>
@@ -1783,6 +1788,15 @@ function QuoteSection({ quote, invoice = null, allowApprove, onToggleApprove, on
         </table>
       </div>
       <PortalDocumentTotals doc={quote} />
+      {(quote.items || []).some((i) => Number(i.price_estimated) === 1) && (
+        <div className="cf-est-note">
+          <strong>Estimated part prices: prices may vary</strong>
+          <span>
+            Prices marked (est.) are estimates, based on what we recently charged for the same part on similar vehicles. This lets
+            us send your quote quickly. The final price may be slightly higher or lower once our supplier confirms it.
+          </span>
+        </div>
+      )}
       {showVehicleTested && <VehicleTestedTick id={`portal-vehicle-tested-${quote.id}`} at={vehicleTestedAt} />}
       {token && (
         <div className="cf-doc-actions">

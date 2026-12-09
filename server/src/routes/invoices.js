@@ -860,6 +860,9 @@ invoicesRouter.delete('/:id/payments/:paymentId', requireAdminPermission('can_re
 
 invoicesRouter.post('/:id/items', (req, res) => {
   const { description, quantity, unit_price, purchase_price, type, stock_item_id, vat_rate, vat_exempt, subtext, discount_percent } = req.body;
+  // Price picked from past prices (estimate): stored so the quote shows it as "(est.)" with "prices may vary".
+  const priceEstimated = req.body.price_estimated ? 1 : 0;
+  const priceEstimateNote = priceEstimated ? String(req.body.price_estimate_note || '').slice(0, 200) || null : null;
   const inv = db.prepare('SELECT * FROM invoices WHERE id = ?').get(req.params.id);
   if (!inv) return res.status(404).json({ error: 'Invoice not found' });
   if (!requireJobIntakeHandover(req, res)) return;
@@ -915,8 +918,8 @@ invoicesRouter.post('/:id/items', (req, res) => {
   const lineDiscount = normalizeDiscountPercent(discount_percent);
   const sortOrder = nextInvoiceItemSortOrder(db, req.params.id);
   db.prepare(`
-    INSERT INTO invoice_items (invoice_id, description, quantity, unit_price, purchase_price, type, stock_item_id, vat_rate, vat_exempt, sort_order, subtext, discount_percent)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO invoice_items (invoice_id, description, quantity, unit_price, purchase_price, type, stock_item_id, vat_rate, vat_exempt, sort_order, subtext, discount_percent, price_estimated, price_estimate_note)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     req.params.id,
     resolved.description,
@@ -930,6 +933,8 @@ invoicesRouter.post('/:id/items', (req, res) => {
     sortOrder,
     lineSubtext,
     lineDiscount,
+    priceEstimated,
+    priceEstimateNote,
   );
   if (inv.job_id) syncLabourLinesForJob(inv.job_id);
   else refreshInvoiceTotalsFromLineItems(req.params.id);
@@ -1048,6 +1053,16 @@ invoicesRouter.patch('/:id/items/:itemId', (req, res) => {
     req.params.itemId,
     req.params.id
   );
+  // Staff can tick / untick "estimated price" (e.g. once the supplier confirms the real price).
+  if (req.body.price_estimated !== undefined) {
+    const est = req.body.price_estimated ? 1 : 0;
+    db.prepare('UPDATE invoice_items SET price_estimated = ?, price_estimate_note = CASE WHEN ? = 1 THEN COALESCE(?, price_estimate_note) ELSE NULL END WHERE id = ?').run(
+      est,
+      est,
+      req.body.price_estimate_note != null ? String(req.body.price_estimate_note).slice(0, 200) : null,
+      req.params.itemId,
+    );
+  }
   if (inv.job_id) syncLabourLinesForJob(inv.job_id);
   else refreshInvoiceTotalsFromLineItems(req.params.id);
   const hasLpo = db.prepare('SELECT 1 FROM lpo_lines WHERE invoice_item_id = ? LIMIT 1').get(req.params.itemId);
@@ -2184,7 +2199,9 @@ export function sendInvoicePdf(invoiceId, res, { allowProvisional = false } = {}
     }
 
     const item = row.item;
-    const desc = item.description || '';
+    // Quote lines priced from past prices are marked (est.) (explained in the "prices may vary" box below).
+    // Not *: on our quotes * already means non-genuine part.
+    const desc = `${item.description || ''}${inv.type === 'quote' && Number(item.price_estimated) === 1 ? ' (est.)' : ''}`;
     const subtext = String(item.subtext || '').trim();
     const qty = item.quantity || 1;
     const unitPrice = item.unit_price || 0;
@@ -2259,6 +2276,28 @@ export function sendInvoicePdf(invoiceId, res, { allowProvisional = false } = {}
   if (summaryY + summaryBlockHeight > pageBottom) {
     doc.addPage();
     summaryY = margin + 20;
+  }
+
+  if (isQuoteDoc && items.some((it) => Number(it.price_estimated) === 1)) {
+    const boxPad = 8;
+    const title = '(est.) Estimated part prices: prices may vary';
+    const body =
+      'Prices marked (est.) are estimates, based on what we recently charged for the same part on similar vehicles. ' +
+      'This lets us send your quote quickly. The final price may be slightly higher or lower once our supplier confirms it.';
+    doc.fontSize(9).font('Helvetica-Bold');
+    const titleH = doc.heightOfString(title, { width: contentWidth - 2 * boxPad });
+    doc.fontSize(8).font('Helvetica');
+    const bodyH = doc.heightOfString(body, { width: contentWidth - 2 * boxPad });
+    const boxH = boxPad + titleH + 3 + bodyH + boxPad;
+    if (summaryY + boxH + summaryBlockHeight > pageBottom) {
+      doc.addPage();
+      summaryY = margin + 20;
+    }
+    doc.save().roundedRect(margin, summaryY, contentWidth, boxH, 4).fillAndStroke('#fff8e6', '#e0a526').restore();
+    doc.fillColor('#7a4b00').fontSize(9).font('Helvetica-Bold').text(title, margin + boxPad, summaryY + boxPad, { width: contentWidth - 2 * boxPad });
+    doc.fillColor('#333333').fontSize(8).font('Helvetica').text(body, margin + boxPad, summaryY + boxPad + titleH + 3, { width: contentWidth - 2 * boxPad });
+    doc.fillColor('#000000');
+    summaryY += boxH + 8;
   }
 
   if (isQuoteDoc) {
