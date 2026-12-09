@@ -4,6 +4,7 @@ import { api } from '../api';
 import JobInvoiceLpoIprPanel from '../components/JobInvoiceLpoIprPanel';
 import InvoiceLineVatSelect from '../components/InvoiceLineVatSelect';
 import StockItemSearchInput from '../components/StockItemSearchInput';
+import HistoricalPriceHint from '../components/HistoricalPriceHint';
 import { useAdmin } from '../auth/AdminContext';
 import { formatStockItemLabel } from '../utils/stockItemLabel';
 import { invoiceLineNet, invoiceLineVat, invoiceVatLabel, computeInvoiceTotalsFromLines, vatFromFormData, vatFromElementIds, vatModeFromLine } from '../utils/invoiceLineVat';
@@ -737,6 +738,13 @@ export default function InvoiceDetail() {
                 <button type="button" className="btn" onClick={() => { setAddQuoteItem(false); setQuoteLineDraft(emptyStockLineDraft()); }}>Cancel</button>
               </div>
             </div>
+            <HistoricalPriceHint
+              query={quoteLineDraft.query}
+              stockItemId={quoteLineDraft.stockItemId}
+              onApplyPrice={(price) =>
+                setQuoteLineDraft((d) => ({ ...d, unitPrice: String(price) }))
+              }
+            />
             <InvoiceLineSubtextField />
           </form>
         )}

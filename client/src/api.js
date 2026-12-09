@@ -321,6 +321,13 @@ export const api = {
       api.post(`/invoices/${invId}/payment-claims/${claimId}/reject`, { reason }),
     deletePayment: (invId, paymentId) => api.delete(`/invoices/${invId}/payments/${paymentId}`),
     reorderItems: (id, item_ids) => api.put(`/invoices/${id}/items/reorder`, { item_ids }),
+    /** Historical sale unit-price suggestions from past invoice line descriptions. */
+    suggestPrice: (q, params) => {
+      const sp = new URLSearchParams();
+      sp.set('q', q || '');
+      if (params?.limit != null) sp.set('limit', String(params.limit));
+      return api.get(`/invoices/suggest-price?${sp}`);
+    },
     addItem: (invId, data) => api.post(`/invoices/${invId}/items`, data),
     updateItem: (invId, itemId, data) => api.patch(`/invoices/${invId}/items/${itemId}`, data),
     setItemProgress: (invId, itemId, stage, done) =>

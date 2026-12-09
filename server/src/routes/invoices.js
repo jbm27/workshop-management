@@ -41,6 +41,7 @@ import {
 } from '../invoiceStockDeduction.js';
 import { assertJobIntakeHandoverForInvoiceId, checkInvoicePdfAllowedForJobStatus } from '../jobCardRules.js';
 import { appendLimitOffset, parseLimitOffset } from '../listQuery.js';
+import { suggestPartPrices } from '../partPriceSuggest.js';
 
 export const invoicesRouter = Router();
 
@@ -495,6 +496,20 @@ invoicesRouter.get('/', (req, res) => {
 });
 
 // Lines (LPO/IPR) assigned to current team member for receiving.
+/**
+ * Suggest sale unit prices from historical invoice line descriptions (offline fuzzy match).
+ * Must stay before /:id so "suggest-price" is not treated as an id.
+ */
+invoicesRouter.get('/suggest-price', requireAdminAuth, (req, res) => {
+  const q = String(req.query.q || '').trim();
+  const limit = req.query.limit != null ? Number(req.query.limit) : 5;
+  try {
+    res.json(suggestPartPrices(q, { limit }));
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Could not suggest prices' });
+  }
+});
+
 invoicesRouter.get('/assigned-receipts/mine', requireAdminAuth, (req, res) => {
   const rows = db
     .prepare(
