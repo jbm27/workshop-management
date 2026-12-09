@@ -1646,6 +1646,23 @@ function PortalDocumentTotals({ doc }) {
   );
 }
 
+/** Always at the top of a quote: prices on a quote can go up or down. */
+function QuotePriceNotice({ hasEstimates }) {
+  return (
+    <div className="cf-est-note" role="note">
+      <strong>⚠ Quoted prices may go up or down</strong>
+      <span>
+        This quote is an estimate, not a final bill. Part prices are confirmed with our suppliers after you approve, so the
+        final price of an item may be higher or lower than shown here.
+        {hasEstimates
+          ? ' Items marked (est.) are priced from what we recently charged for the same part on similar vehicles.'
+          : ''}{' '}
+        Your final invoice shows the confirmed prices.
+      </span>
+    </div>
+  );
+}
+
 /**
  * New or second-hand: shown inside a quote item that offers a second-hand part. The customer picks one
  * before approving; the item's price follows the choice.
@@ -1723,6 +1740,7 @@ function QuoteSection({ quote, invoice = null, allowApprove, onToggleApprove, on
       meta={meta}
       defaultOpen={needsApproval}
     >
+      <QuotePriceNotice hasEstimates={(quote.items || []).some((i) => Number(i.price_estimated) === 1)} />
       {needsApproval && (
         <div className="cf-quote-bar">
           {needsApproval ? (
@@ -1868,15 +1886,6 @@ function QuoteSection({ quote, invoice = null, allowApprove, onToggleApprove, on
         </table>
       </div>
       <PortalDocumentTotals doc={quote} />
-      {(quote.items || []).some((i) => Number(i.price_estimated) === 1) && (
-        <div className="cf-est-note">
-          <strong>Estimated part prices: prices may vary</strong>
-          <span>
-            Prices marked (est.) are estimates, based on what we recently charged for the same part on similar vehicles. This lets
-            us send your quote quickly. The final price may be slightly higher or lower once our supplier confirms it.
-          </span>
-        </div>
-      )}
       {showVehicleTested && <VehicleTestedTick id={`portal-vehicle-tested-${quote.id}`} at={vehicleTestedAt} />}
       {token && (
         <div className="cf-doc-actions">
