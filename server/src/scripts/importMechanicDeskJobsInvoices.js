@@ -23,10 +23,10 @@
  */
 
 import path from 'path';
-import { existsSync, writeFileSync, mkdirSync } from 'fs';
+import { existsSync, writeFileSync, mkdirSync, statSync } from 'fs';
 import { fileURLToPath } from 'url';
 import xlsxPkg from 'xlsx';
-import { initDb, db, dbPath, transactionSync } from '../db.js';
+import { initDb, db, dbPath, transactionSync, persistDb, readDbFileStats } from '../db.js';
 import { JOB_INVOICE_SEQUENCE_BASELINE } from '../sequences.js';
 
 const xlsx = xlsxPkg.default || xlsxPkg;
@@ -229,6 +229,14 @@ async function main() {
   console.log(dryRun ? '=== DRY RUN (no writes) ===' : '=== APPLY (writing to DB) ===');
   console.log(`XLS: ${wbPath}`);
   console.log(`DB:  ${dbPath}`);
+  if (!dryRun) {
+    console.log(
+      'IMPORTANT: Stop / turn off the Railway API service while APPLY runs.\n' +
+        'A running API keeps an old copy in memory and can overwrite this file after import.',
+    );
+  }
+  const sizeBefore = existsSync(dbPath) ? statSync(dbPath).size : 0;
+  console.log(`DB size before: ${(sizeBefore / (1024 * 1024)).toFixed(2)} MiB`);
 
   await initDb();
 
@@ -781,9 +789,36 @@ async function main() {
   bumpSequencesPastMax(maxNum, maxNum);
   console.log(`Sequences bumped to at least ${maxNum}`);
 
+  // Force-flush memory → DB_PATH, then prove the file on disk actually grew / has the rows.
+  const flushed = persistDb();
+  console.log(`Persisted to ${dbPath} (${(flushed.bytes / (1024 * 1024)).toFixed(2)} MiB written)`);
+  const onDisk = readDbFileStats(dbPath);
+  summary.persist = {
+    path: dbPath,
+    bytes_before: sizeBefore,
+    bytes_after: onDisk.bytes,
+    jobs_on_disk: onDisk.jobs,
+    invoices_on_disk: onDisk.invoices,
+  };
+  console.log(
+    `Disk verify: size ${(onDisk.bytes / (1024 * 1024)).toFixed(2)} MiB, jobs=${onDisk.jobs}, invoices=${onDisk.invoices}`,
+  );
+  const minJobsExpected = summary.jobs.inserted;
+  if (onDisk.jobs < minJobsExpected) {
+    throw new Error(
+      `Persist failed: memory inserted ${summary.jobs.inserted} jobs but ${dbPath} only has ${onDisk.jobs} on disk. ` +
+        `Stop the API service and re-run APPLY with DB_PATH=${dbPath}`,
+    );
+  }
+  if (onDisk.bytes <= sizeBefore && summary.jobs.inserted > 0) {
+    throw new Error(
+      `Persist failed: ${dbPath} did not grow (still ${onDisk.bytes} bytes). Check DB_PATH and that the API is stopped.`,
+    );
+  }
+
   const reportPath =
     process.env.REPORT_PATH ||
-    path.join(PROJECT_ROOT, 'server', 'db', 'mechanicdesk-import-apply.json');
+    path.join(path.dirname(dbPath), 'mechanicdesk-import-apply.json');
   try {
     writeFileSync(reportPath, JSON.stringify(summary, null, 2));
     console.log(`Apply report written to ${reportPath}`);
@@ -795,9 +830,8 @@ async function main() {
   console.log('Invoices inserted:', summary.invoices.inserted);
   console.log('Items inserted:', summary.items.inserted);
   console.log('Payments inserted:', summary.payments.inserted);
-  console.log(
-    'If the API is running, restart it or POST /api/reload-db with ALLOW_DB_RELOAD=1.',
-  );
+  console.log(`On disk: ${onDisk.jobs} jobs, ${onDisk.invoices} invoices @ ${dbPath}`);
+  console.log('Start/Restart the API service now so it loads this file.');
   return summary;
 }
 

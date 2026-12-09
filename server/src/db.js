@@ -1,5 +1,5 @@
 import initSqlJs from 'sql.js';
-import { readFileSync, writeFileSync, existsSync, unlinkSync, statSync } from 'fs';
+import { readFileSync, writeFileSync, existsSync, unlinkSync, statSync, renameSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import crypto from 'crypto';
@@ -10,10 +10,20 @@ const dbPath = process.env.DB_PATH || path.join(__dirname, '..', 'db', 'workshop
 let _db = null;
 /** sql.js module (used to open a new Database when reloading from disk) */
 let _SQL = null;
+/** mtime of dbPath after this process last loaded or saved it — used to avoid clobbering another process's write */
+let _diskMtimeMs = 0;
 
 function getDb() {
   if (!_db) throw new Error('Database not initialised. Call initDb() first.');
   return _db;
+}
+
+function noteDiskMtime() {
+  try {
+    if (existsSync(dbPath)) _diskMtimeMs = statSync(dbPath).mtimeMs;
+  } catch (_) {
+    /* ignore */
+  }
 }
 
 function all(sql, params = []) {
@@ -39,10 +49,65 @@ function run(sql, params = []) {
   return { lastInsertRowid, changes: d.getRowsModified() };
 }
 
-function save() {
-  if (!_db) return;
+/**
+ * Persist in-memory sql.js DB to DB_PATH (atomic write).
+ * If another process updated the file since we last loaded/saved (e.g. a Shell import),
+ * reload that file instead of overwriting it with stale memory — unless force=true.
+ */
+function save(options = {}) {
+  const force = Boolean(options.force);
+  if (!_db) return { bytes: 0, skippedClobber: false };
+  try {
+    if (!force && existsSync(dbPath) && _diskMtimeMs) {
+      const st = statSync(dbPath);
+      if (st.mtimeMs > _diskMtimeMs + 50) {
+        console.warn(
+          `[workshop-db] Disk DB was updated by another process (${dbPath}). Reloading instead of overwriting with stale memory.`,
+        );
+        if (!_SQL) throw new Error('Cannot reload DB: sql.js module missing');
+        const buf = readFileSync(dbPath);
+        try {
+          _db.close();
+        } catch (_) {}
+        _db = new _SQL.Database(buf);
+        migrate(_db);
+        noteDiskMtime();
+        return { bytes: st.size, skippedClobber: true };
+      }
+    }
+  } catch (e) {
+    console.warn('[workshop-db] save pre-check failed:', e?.message || e);
+  }
+
   const data = _db.export();
-  writeFileSync(dbPath, Buffer.from(data));
+  const buf = Buffer.from(data);
+  const tmp = `${dbPath}.tmp`;
+  writeFileSync(tmp, buf);
+  renameSync(tmp, dbPath);
+  noteDiskMtime();
+  return { bytes: buf.length, skippedClobber: false };
+}
+
+/** Force-flush memory → DB_PATH (used by import APPLY). */
+export function persistDb() {
+  return save({ force: true });
+}
+
+/** Re-open DB_PATH from disk and return basic counts (does not replace in-memory db). */
+export function readDbFileStats(filePath = dbPath) {
+  if (!existsSync(filePath)) return { path: filePath, exists: false, bytes: 0, jobs: 0, invoices: 0 };
+  const bytes = statSync(filePath).size;
+  if (!_SQL) throw new Error('initDb() must run before readDbFileStats');
+  const probe = new _SQL.Database(readFileSync(filePath));
+  try {
+    const jobs = Number(sqlJsGet(probe, 'SELECT COUNT(*) AS c FROM jobs')?.c || 0);
+    const invoices = Number(sqlJsGet(probe, 'SELECT COUNT(*) AS c FROM invoices')?.c || 0);
+    return { path: filePath, exists: true, bytes, jobs, invoices };
+  } finally {
+    try {
+      probe.close();
+    } catch (_) {}
+  }
 }
 
 /** One row from a raw sql.js `Database` (not the `db` proxy — Statement has no `.get()`). */
@@ -1141,6 +1206,7 @@ export async function initDb() {
       unlinkSync(dbPath);
     } else {
       _db = probe;
+      noteDiskMtime();
       migrate(_db);
       save();
       return _db;
@@ -1207,6 +1273,7 @@ export async function reloadDbFromDisk() {
     } catch (_) {}
   }
   _db = new _SQL.Database(buf);
+  noteDiskMtime();
   migrate(_db);
   save();
 }
