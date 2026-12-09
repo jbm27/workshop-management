@@ -9,15 +9,46 @@ function resolveApiBase() {
 
 const API = resolveApiBase();
 
+/** Abort hung list/auth calls so pages leave "Loading…" instead of waiting forever. */
+const DEFAULT_FETCH_TIMEOUT_MS = Number(
+  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_TIMEOUT_MS) || 20000,
+);
+
 async function request(path, options = {}) {
   const token = typeof window !== 'undefined' ? window.localStorage.getItem('admin_token') : null;
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
   if (token && !headers.Authorization) headers.Authorization = `Bearer ${token}`;
 
-  const res = await fetch(API + path, {
-    headers,
-    ...options,
-  });
+  const { timeoutMs, signal: userSignal, ...fetchOptions } = options;
+  const ms =
+    Number.isFinite(timeoutMs) && timeoutMs > 0
+      ? timeoutMs
+      : Number.isFinite(DEFAULT_FETCH_TIMEOUT_MS) && DEFAULT_FETCH_TIMEOUT_MS > 0
+        ? DEFAULT_FETCH_TIMEOUT_MS
+        : 20000;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  if (userSignal) {
+    if (userSignal.aborted) controller.abort();
+    else userSignal.addEventListener('abort', () => controller.abort(), { once: true });
+  }
+
+  let res;
+  try {
+    res = await fetch(API + path, {
+      headers,
+      ...fetchOptions,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err?.name === 'AbortError' || err?.name === 'TimeoutError') {
+      throw new Error('Request timed out. The API may be busy — try again in a moment.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
   if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {

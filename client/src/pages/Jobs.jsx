@@ -23,6 +23,7 @@ const EMPTY_VEHICLE = { registration: '', make: '', model: '', year: '', vin: ''
 const ADD_NEW = '__add_new__';
 const VALUABLE_ITEMS = ['Spare wheel', 'Wheel caps', 'Jack', 'Wheel spanner', 'Tool kit', '1st aid kit'];
 const JOB_DESCRIPTION_MAX_LEN = 60;
+const JOBS_PAGE_SIZE = 200;
 
 function parseValuables(value) {
   const raw = String(value || '').trim();
@@ -118,14 +119,14 @@ export default function Jobs() {
     const params = {
       status: status || undefined,
       q: q || undefined,
-      limit: 500,
+      limit: JOBS_PAGE_SIZE,
     };
     // Default board = open workshop jobs only (not 9k completed history).
     if (!status && !q) params.scope = 'active';
     return api.jobs
       .list(params)
       .then((rows) => {
-        setList(rows);
+        setList(Array.isArray(rows) ? rows : []);
         setLoadError('');
       })
       .catch((err) => {
@@ -151,11 +152,12 @@ export default function Jobs() {
 
   useEffect(() => {
     if (modal !== 'create' || isMechanic) return;
+    // Explicit high limit for create-modal pickers only (not the board list).
     if (!customers.length) {
-      api.customers.list({ limit: 2000 }).then(setCustomers).catch(console.error);
+      api.customers.list({ limit: 1000 }).then(setCustomers).catch(console.error);
     }
     if (!vehicles.length) {
-      api.vehicles.list({ limit: 2000 }).then(setVehicles).catch(console.error);
+      api.vehicles.list({ limit: 1000 }).then(setVehicles).catch(console.error);
     }
   }, [modal, isMechanic, customers.length, vehicles.length]);
 
@@ -455,6 +457,13 @@ export default function Jobs() {
                   </td>
                 </tr>
               ))}
+              {!loading && !loadError && list.length >= JOBS_PAGE_SIZE && (
+                <tr>
+                  <td colSpan={6} style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                    Showing the {JOBS_PAGE_SIZE} most recent. Use search or the status filter for older jobs.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>

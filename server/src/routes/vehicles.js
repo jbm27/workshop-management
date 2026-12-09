@@ -218,8 +218,8 @@ vehiclesRouter.get('/', (req, res) => {
   const q = (req.query.q || '').trim();
   const customerId = req.query.customer_id;
   const paging = parseLimitOffset(req.query, {
-    defaultLimit: customerId ? 500 : 2000,
-    maxLimit: 5000,
+    defaultLimit: customerId ? 200 : 200,
+    maxLimit: 2000,
   });
   let sql;
   let params = [];
