@@ -37,8 +37,11 @@ export default function Vehicles() {
   }, [q]);
 
   useEffect(() => {
-    api.customers.list().then(setCustomers).catch(console.error);
-  }, []);
+    if (!modal) return;
+    if (!customers.length) {
+      api.customers.list({ limit: 2000 }).then(setCustomers).catch(console.error);
+    }
+  }, [modal, customers.length]);
 
   const openCreate = () => {
     setForm({ customer_id: '', registration: '', make: '', model: '', year: '', vin: '', notes: '' });

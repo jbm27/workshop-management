@@ -120,7 +120,18 @@ export const api = {
   },
 
   customers: {
-    list: (q) => api.get(q ? `/customers?q=${encodeURIComponent(q)}` : '/customers'),
+    list: (qOrParams) => {
+      const sp = new URLSearchParams();
+      if (typeof qOrParams === 'string') {
+        if (qOrParams) sp.set('q', qOrParams);
+      } else if (qOrParams && typeof qOrParams === 'object') {
+        if (qOrParams.q) sp.set('q', qOrParams.q);
+        if (qOrParams.limit != null) sp.set('limit', String(qOrParams.limit));
+        if (qOrParams.offset != null) sp.set('offset', String(qOrParams.offset));
+      }
+      const qs = sp.toString();
+      return api.get('/customers' + (qs ? `?${qs}` : ''));
+    },
     get: (id) => api.get(`/customers/${id}`),
     vehicles: (id) => api.get(`/customers/${id}/vehicles`),
     create: (data) => api.post('/customers', data),
@@ -133,6 +144,8 @@ export const api = {
       const sp = new URLSearchParams();
       if (params?.q) sp.set('q', params.q);
       if (params?.customer_id) sp.set('customer_id', params.customer_id);
+      if (params?.limit != null) sp.set('limit', String(params.limit));
+      if (params?.offset != null) sp.set('offset', String(params.offset));
       return api.get('/vehicles' + (sp.toString() ? '?' + sp : ''));
     },
     get: (id) => api.get(`/vehicles/${id}`),
@@ -146,6 +159,9 @@ export const api = {
       const sp = new URLSearchParams();
       if (params?.status) sp.set('status', params.status);
       if (params?.q) sp.set('q', params.q);
+      if (params?.scope) sp.set('scope', params.scope);
+      if (params?.limit != null) sp.set('limit', String(params.limit));
+      if (params?.offset != null) sp.set('offset', String(params.offset));
       return api.get('/jobs' + (sp.toString() ? '?' + sp : ''));
     },
     get: (id) => api.get(`/jobs/${id}`),
@@ -259,6 +275,8 @@ export const api = {
       if (params?.status) sp.set('status', params.status);
       if (params?.job_id) sp.set('job_id', params.job_id);
       if (params?.q) sp.set('q', params.q);
+      if (params?.limit != null) sp.set('limit', String(params.limit));
+      if (params?.offset != null) sp.set('offset', String(params.offset));
       return api.get('/invoices' + (sp.toString() ? '?' + sp : ''));
     },
     myAssignedReceipts: () => api.get('/invoices/assigned-receipts/mine'),

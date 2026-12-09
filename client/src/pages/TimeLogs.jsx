@@ -38,7 +38,13 @@ export default function TimeLogs() {
 
   // Mechanics only get the in-progress jobs a supervisor assigned them to.
   const loadJobs = () =>
-    (isMechanic ? api.jobs.forTimeLog(jobSearch.trim() || undefined) : api.jobs.list({ q: jobSearch.trim() || undefined }))
+    (isMechanic
+      ? api.jobs.forTimeLog(jobSearch.trim() || undefined)
+      : api.jobs.list({
+          q: jobSearch.trim() || undefined,
+          scope: jobSearch.trim() ? undefined : 'active',
+          limit: 200,
+        }))
       .then((rows) => {
         setJobs(rows);
         setSelectedJobId((cur) => (cur && !rows.some((j) => String(j.id) === String(cur)) ? '' : cur));

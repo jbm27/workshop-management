@@ -1,23 +1,27 @@
 import { Router } from 'express';
 import { db } from '../db.js';
+import { appendLimitOffset, parseLimitOffset } from '../listQuery.js';
 
 export const customersRouter = Router();
 
 customersRouter.get('/', (req, res) => {
   const q = (req.query.q || '').trim();
-  let stmt;
+  const paging = parseLimitOffset(req.query, { defaultLimit: 2000, maxLimit: 5000 });
+  let sql;
+  let params = [];
   if (q) {
-    stmt = db.prepare(`
+    sql = `
       SELECT * FROM customers
       WHERE name LIKE ? OR email LIKE ? OR phone LIKE ? OR IFNULL(company_name, '') LIKE ? OR IFNULL(registration_number, '') LIKE ?
       ORDER BY name
-    `);
+    `;
     const like = `%${q}%`;
-    res.json(stmt.all(like, like, like, like, like));
+    params = [like, like, like, like, like];
   } else {
-    stmt = db.prepare('SELECT * FROM customers ORDER BY name');
-    res.json(stmt.all());
+    sql = 'SELECT * FROM customers ORDER BY name';
   }
+  const paged = appendLimitOffset(sql, params, paging);
+  res.json(db.prepare(paged.sql).all(...paged.params));
 });
 
 customersRouter.get('/:id', (req, res) => {
