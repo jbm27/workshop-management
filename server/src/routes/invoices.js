@@ -1954,7 +1954,8 @@ export function sendInvoicePdf(invoiceId, res, { allowProvisional = false } = {}
     SELECT i.*, c.name as customer_name, c.company_name as customer_company_name, c.registration_number as customer_registration_number,
       c.email as customer_email, c.phone as customer_phone, c.address as customer_address,
       v.registration, v.make, v.model, v.vin, v.year, v.odometer, v.notes as vehicle_notes,
-      j.job_number, j.description as job_description, j.notes as job_notes, j.odometer_in, j.odometer_out, j.order_number as job_order_number, j.status as job_status
+      j.job_number, j.description as job_description, j.notes as job_notes, j.odometer_in, j.odometer_out, j.order_number as job_order_number, j.status as job_status,
+      j.vehicle_released_at as job_released_at, j.completed_at as job_completed_at
     FROM invoices i
     JOIN customers c ON i.customer_id = c.id
     LEFT JOIN vehicles v ON i.vehicle_id = v.id
@@ -2020,7 +2021,12 @@ export function sendInvoicePdf(invoiceId, res, { allowProvisional = false } = {}
   const numberPart = inv.invoice_number.replace(/^QUO-/, '').replace(/^INV-/, '');
   const title = inv.type === 'invoice' ? 'INVOICE' : 'QUOTE';
   const dateLabel = inv.type === 'invoice' ? 'Invoice Date' : 'Issue Date';
-  const issueDate = new Date(inv.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  // A job's invoice is opened when the car comes in, so created_at is the check-in date. Show the date
+  // it was issued instead: when the car was released (or the job completed), or today while the job is
+  // still in progress. Quotes and invoices not tied to a job keep their own date.
+  const issuedAt =
+    inv.type === 'invoice' && inv.job_id ? inv.job_released_at || inv.job_completed_at || new Date().toISOString() : inv.created_at;
+  const issueDate = new Date(issuedAt).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
   const titleLine = `${title} #${numberPart}`;
   const dateLine = provisional
     ? `${dateLabel}: ${issueDate}\nPROVISIONAL – work in progress`
