@@ -1683,7 +1683,9 @@ export default function JobDetail() {
       )
     : null;
 
-  const billingUnlocked = canUseJobBilling(job);
+  // Historic/imported jobs unlock via API intake_handover_complete; also treat an already-loaded
+  // quote/invoice as unlocked so Invoice / Quote / LPO sections stay usable for MechanicDesk data.
+  const billingUnlocked = canUseJobBilling(job) || Boolean(invoice) || Boolean(quote);
   const canInvoicePdf = canDownloadJobInvoicePdf(job);
   const billingLockMessage = intakeHandoverBlockedMessage();
 

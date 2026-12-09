@@ -3,6 +3,23 @@ import { db } from './db.js';
 const INTAKE_HANDOVER_MESSAGE =
   'Record mileage in, fuel in, and valuables in the Mileage & fuel section before using quotes, invoices, or LPOs/IPRs.';
 
+/**
+ * Historic / imported jobs (e.g. MechanicDesk) often lack mileage-in / fuel-in / valuables,
+ * but already have quotes or invoices. Allow billing docs for those without inventing intake data.
+ * New open workshop jobs still need intake before the first quote/invoice.
+ */
+export function isHistoricBillingExempt(jobRow) {
+  if (!jobRow) return false;
+  const status = String(jobRow.status || '');
+  if (status === 'completed' || status === 'cancelled') return true;
+  const jobId = jobRow.id != null ? Number(jobRow.id) : NaN;
+  if (!Number.isFinite(jobId)) return false;
+  const hasBillingDoc = db
+    .prepare(`SELECT 1 AS ok FROM invoices WHERE job_id = ? LIMIT 1`)
+    .get(jobId);
+  return Boolean(hasBillingDoc);
+}
+
 function repeatVisitHandoverSuppressed(jobRow) {
   if (Number(jobRow?.is_repeat_job) !== 1) return false;
   return String(jobRow?.related_job_status) !== 'completed';
@@ -19,6 +36,9 @@ function intakeHandoverRow(jobRow) {
 }
 
 export function checkJobIntakeHandover(jobRow) {
+  if (isHistoricBillingExempt(jobRow)) {
+    return { ok: true };
+  }
   const row = intakeHandoverRow(jobRow);
   if (!row) {
     return { ok: false, error: INTAKE_HANDOVER_MESSAGE };
