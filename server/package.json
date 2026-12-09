@@ -10,6 +10,7 @@
     "start": "node src/index.js",
     "init-db": "node db/init.js",
     "import:mechanicdesk": "node src/scripts/importMechanicDesk.js",
+    "import:mechanicdesk:jobs": "node src/scripts/importMechanicDeskJobsInvoices.js",
     "reload-db": "node src/scripts/callReloadDb.js"
   },
   "dependencies": {
