@@ -69,8 +69,22 @@ export default function PartPriceSuggestions({ query, invoiceId, jobId, vehicle 
 
   const card = (o) => {
     const isPicked = picked && picked.supplier === o.supplier && Number(picked.price) === Number(o.price);
+    const choose = () => (o.used && onPickUsed ? onPickUsed(o) : onPick?.(o));
     return (
-      <div key={`${o.supplier}-${o.price}-${o.date}`} className={`pp-card${isPicked ? ' picked' : ''}`}>
+      <div
+        key={`${o.supplier}-${o.price}-${o.date}`}
+        className={`pp-card${isPicked ? ' picked' : ''}`}
+        role="button"
+        tabIndex={0}
+        title="Click to use this price"
+        onClick={choose}
+        onKeyDown={(e) => {
+          if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            choose();
+          }
+        }}
+      >
         <div className="pp-top">
           <span className="pp-sup">{o.supplier}</span>
           <span className="pp-price">{kes(o.price)}</span>
@@ -86,11 +100,11 @@ export default function PartPriceSuggestions({ query, invoiceId, jobId, vehicle 
           {o.range && o.range[0] !== o.range[1] ? ` · ${kes(o.range[0])}–${kes(o.range[1]).replace('KES ', '')}` : ''}
         </div>
         {o.used && onPickUsed ? (
-          <button type="button" className="btn pp-use" onClick={() => onPickUsed(o)}>
+          <button type="button" className="btn pp-use" onClick={(e) => { e.stopPropagation(); choose(); }}>
             Use {kes(o.price)} as the second-hand option
           </button>
         ) : (
-          <button type="button" className="btn pp-use" onClick={() => onPick?.(o)}>
+          <button type="button" className="btn pp-use" onClick={(e) => { e.stopPropagation(); choose(); }}>
             {isPicked ? '✓ Using this price' : `Use ${kes(o.price)}`}
           </button>
         )}
