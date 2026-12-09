@@ -233,6 +233,9 @@ function fullJob(jobId) {
     };
   }
   out.intake_handover_complete = checkJobIntakeHandover(job).ok;
+  out.has_billing_documents = Boolean(
+    db.prepare(`SELECT 1 AS ok FROM invoices WHERE job_id = ? LIMIT 1`).get(jobId),
+  );
   out.unfinalized_lpo_ipr_count = countUnfinalizedLpoIprForJob(jobId);
   if (Number(out.is_repeat_job) === 1) {
     out.repeat_reason_label = out.repeat_reason ? repeatReasonLabel(out.repeat_reason) : null;
