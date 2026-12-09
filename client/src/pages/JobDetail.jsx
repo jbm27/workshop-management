@@ -6,7 +6,7 @@ import JobInvoiceLpoIprPanel from '../components/JobInvoiceLpoIprPanel';
 import JobAttachments from '../components/JobAttachments';
 import InvoiceLineVatSelect from '../components/InvoiceLineVatSelect';
 import StockItemSearchInput from '../components/StockItemSearchInput';
-import PartPriceSuggestions, { estimateNote, EstimateTag } from '../components/PartPriceSuggestions';
+import PartPriceSuggestions, { estimateNote, EstimateTag, UsedOptionTag } from '../components/PartPriceSuggestions';
 import { useAdmin } from '../auth/AdminContext';
 import { formatStockItemLabel } from '../utils/stockItemLabel';
 import {
@@ -976,6 +976,7 @@ export default function JobDetail() {
         type: quoteLineDraft.stockItemId ? 'part' : undefined,
         price_estimated: quoteLineDraft.estimated ? 1 : undefined,
         price_estimate_note: quoteLineDraft.estimated && quoteLineDraft.estimate ? estimateNote(quoteLineDraft.estimate) : undefined,
+        used_price: Number(quoteLineDraft.usedPrice) > 0 ? Number(quoteLineDraft.usedPrice) : undefined,
         ...vat,
       });
       const inv = await api.invoices.get(quote.id);
@@ -3398,6 +3399,7 @@ export default function JobDetail() {
                   disabled={!!quoteLineDraft.stockItemId}
                   picked={quoteLineDraft.estimated ? quoteLineDraft.estimate : null}
                   onPick={(o) => setQuoteLineDraft((d) => ({ ...d, unitPrice: String(o.price), estimate: o, estimated: true }))}
+                  onPickUsed={(o) => setQuoteLineDraft((d) => ({ ...d, usedPrice: String(o.price) }))}
                 />
                 <label className="pp-est-row">
                   <input
@@ -3406,6 +3408,19 @@ export default function JobDetail() {
                     onChange={(e) => setQuoteLineDraft((d) => ({ ...d, estimated: e.target.checked }))}
                   />
                   Estimated price: show it as (est.) with the “prices may vary” note on the quote
+                </label>
+                <label className="pp-est-row">
+                  Second-hand option (optional, ex VAT each):
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    style={{ width: '9rem' }}
+                    value={quoteLineDraft.usedPrice || ''}
+                    onChange={(e) => setQuoteLineDraft((d) => ({ ...d, usedPrice: e.target.value }))}
+                    placeholder="e.g. 6000"
+                  />
+                  <span style={{ color: 'var(--text-muted)' }}>the customer can choose new or second-hand</span>
                 </label>
               </form>
             )}
@@ -3581,6 +3596,7 @@ export default function JobDetail() {
                           <td>
                             {labour ? <span style={{ fontWeight: 600 }}>Labour</span> : it.description}
                             <EstimateTag item={it} onCleared={() => quote && api.invoices.get(quote.id).then(setQuote)} />
+                            {!labour && <UsedOptionTag item={it} onChanged={() => api.invoices.get(quote.id).then(setQuote)} />}
                             <InvoiceLineSubtextView subtext={it.subtext} />
                           </td>
                           <td>{labour ? 1 : it.quantity}</td>

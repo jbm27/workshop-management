@@ -1154,6 +1154,19 @@ function PortalStandaloneDocument() {
     }
   };
 
+  const chooseCondition = async (quoteId, itemId, condition) => {
+    if (!token) return;
+    try {
+      setSaving(true);
+      await api.customerPortal.chooseCondition(token, quoteId, itemId, condition);
+      await reload();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const approveAllQuote = async (quoteId) => {
     if (!token) return;
     try {
@@ -1203,6 +1216,7 @@ function PortalStandaloneDocument() {
           quote={quote}
           allowApprove={allowQuoteApproval}
           onToggleApprove={toggleApprove}
+          onChooseCondition={chooseCondition}
           onApproveAllQuote={approveAllQuote}
           token={token}
         />
@@ -1270,6 +1284,19 @@ function PortalJobDetail() {
     try {
       setSaving(true);
       await api.customerPortal.approveItem(token, quoteId, itemId, approved);
+      await reload();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const chooseCondition = async (quoteId, itemId, condition) => {
+    if (!token) return;
+    try {
+      setSaving(true);
+      await api.customerPortal.chooseCondition(token, quoteId, itemId, condition);
       await reload();
     } catch (err) {
       alert(err.message);
@@ -1385,6 +1412,7 @@ function PortalJobDetail() {
           invoice={job.invoice}
           allowApprove={allowQuoteApproval}
           onToggleApprove={toggleApprove}
+          onChooseCondition={chooseCondition}
           onApproveAllQuote={approveAllQuote}
           showVehicleTested
           vehicleTestedAt={job.vehicle_tested_at}
@@ -1618,7 +1646,52 @@ function PortalDocumentTotals({ doc }) {
   );
 }
 
-function QuoteSection({ quote, invoice = null, allowApprove, onToggleApprove, onApproveAllQuote, showVehicleTested = false, vehicleTestedAt = null, token = null }) {
+/**
+ * New or second-hand: shown inside a quote item that offers a second-hand part. The customer picks one
+ * before approving; the item's price follows the choice.
+ */
+function UsedPartChoice({ item, canChoose, onChoose }) {
+  const newP = Number(item.new_price ?? item.unit_price) || 0;
+  const usedP = Number(item.used_price) || 0;
+  const qty = Number(item.quantity) || 1;
+  const saving = Math.max(0, newP - usedP) * qty;
+  const used = item.part_condition === 'used';
+  return (
+    <details className="cf-used" open={canChoose}>
+      <summary>{used ? 'Second-hand chosen' : 'New or second-hand?'}</summary>
+      <div className="cf-used-opts">
+        {[
+          { key: 'new', title: 'New', price: newP, sub: '' },
+          { key: 'used', title: 'Second-hand', price: usedP, sub: saving > 0 ? `saves ${kes(saving)}` : '' },
+        ].map((o) => {
+          const on = (o.key === 'used') === used;
+          return (
+            <button
+              key={o.key}
+              type="button"
+              className={`cf-used-opt${on ? ' on' : ''}`}
+              disabled={!canChoose || on}
+              onClick={() => onChoose?.(o.key)}
+            >
+              <span className="cf-used-radio" aria-hidden="true">{on ? '●' : '○'}</span>
+              <span>
+                <strong>{o.title}</strong> {kes(o.price)}
+                {qty !== 1 ? ' each' : ''}
+                {o.sub ? <span className="cf-used-sub">{o.sub}</span> : null}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="cf-used-warn">
+        ⚠ Second-hand is cheaper but may not last as long as new, and has a limited warranty.
+      </p>
+      {!canChoose && <p className="cf-used-sub">This item is already decided. Call or WhatsApp us to change it.</p>}
+    </details>
+  );
+}
+
+function QuoteSection({ quote, invoice = null, allowApprove, onToggleApprove, onChooseCondition, onApproveAllQuote, showVehicleTested = false, vehicleTestedAt = null, token = null }) {
   // The labour line isn't approved item by item, so it isn't counted as waiting for approval. Nor is an
   // item the workshop already put on the invoice: it's being done, so it isn't asked about again.
   const quotePendingCount = quoteItemsAwaiting(quote, invoice);
@@ -1777,6 +1850,13 @@ function QuoteSection({ quote, invoice = null, allowApprove, onToggleApprove, on
                       </span>
                     )}
                     <InvoiceLineSubtextView subtext={item.subtext} />
+                    {Number(item.used_price) > 0 && !isLabourLine(item) && (
+                      <UsedPartChoice
+                        item={item}
+                        canChoose={!!allowApprove && !isQuoteLineApproved(item) && !!onChooseCondition}
+                        onChoose={(c) => onChooseCondition(quote.id, item.id, c)}
+                      />
+                    )}
                   </td>
                   <td style={{ textAlign: 'right' }}>{qty}</td>
                   <td className="cf-col-unit" style={{ textAlign: 'right' }}>{kes(price)}</td>

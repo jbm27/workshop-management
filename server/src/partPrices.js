@@ -16,6 +16,8 @@ import { db } from './db.js';
 import { normPartText, partTokens } from './partPriceText.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+/** Descriptions that say the part was second-hand. */
+const USED_RE = /second ?hand|2nd ?hand|\bused\b|ex[- ]?jap|recondition|\brecon\b/i;
 const HISTORY_FILE = path.join(__dirname, '..', 'data', 'part-price-history.json.gz');
 
 /** Franchise dealers: genuine parts. Everyone else is aftermarket / local. */
@@ -48,6 +50,7 @@ function loadHistory() {
       model: r.md || '',
       date: r.dt || '',
       price: Number(r.p) || 0,
+      used: USED_RE.test(r.d),
       cost: Number(r.c) || null,
       supplier: r.s || '',
       source: 'mechanic_desk',
@@ -63,7 +66,7 @@ function loadHistory() {
 function liveRecords() {
   const rows = db
     .prepare(
-      `SELECT ii.id, ii.description, ii.unit_price, ii.type, i.created_at AS inv_created,
+      `SELECT ii.id, ii.description, ii.unit_price, ii.type, ii.part_condition, i.created_at AS inv_created,
               COALESCE(j.vehicle_released_at, j.completed_at, ii.created_at, i.created_at) AS dt,
               v.make, v.model,
               (SELECT s.name FROM lpo_lines ll JOIN lpos l ON l.id = ll.lpo_id JOIN suppliers s ON s.id = l.supplier_id
@@ -87,6 +90,7 @@ function liveRecords() {
     cost: Number(r.cost) || null,
     supplier: r.supplier || (r.from_store ? 'Our store' : ''),
     source: 'workshop',
+    used: r.part_condition === 'used' || USED_RE.test(r.description),
     tokens: partTokens(r.description),
   }));
 }
@@ -142,9 +146,13 @@ export function searchPartPrices({ q, make, model, limit = 6 }) {
   const closeness = (h) => Math.min(Math.max(h.extra, 0), 2);
   const cutoff = new Date(Date.now() - 3 * 365 * 864e5).toISOString().slice(0, 10);
   const stale = (date) => (String(date) < cutoff ? 1 : 0);
+  // Our own system's prices are newer than the Mechanic Desk history, so they win on an equal match.
+  const ours = (rec) => (rec.source === 'workshop' ? 0 : 1);
   const better = (a, b) =>
     b.level - a.level ||
     closeness(a) - closeness(b) ||
+    Number(!!a.rec.used) - Number(!!b.rec.used) ||
+    ours(a.rec) - ours(b.rec) ||
     stale(a.rec.date) - stale(b.rec.date) ||
     String(b.rec.date).localeCompare(String(a.rec.date));
   const groups = new Map();
@@ -174,12 +182,16 @@ export function searchPartPrices({ q, make, model, limit = 6 }) {
       matches: same.length,
       range: recent.length > 1 ? [Math.min(...recent), Math.max(...recent)] : null,
       source: best.rec.source,
+      used: !!best.rec.used,
+      ours_count: same.filter((h) => h.rec.source === 'workshop').length,
     });
   }
   options.sort(
     (a, b) =>
       b.level - a.level ||
       a.closeness - b.closeness ||
+      Number(a.used) - Number(b.used) ||
+      (a.source === 'workshop' ? 0 : 1) - (b.source === 'workshop' ? 0 : 1) ||
       stale(a.date) - stale(b.date) ||
       (a.kind === 'unknown') - (b.kind === 'unknown') ||
       String(b.date).localeCompare(String(a.date)),

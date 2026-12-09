@@ -342,6 +342,9 @@ CREATE TABLE IF NOT EXISTS invoice_items (
   quote_item_id INTEGER,
   price_estimated INTEGER NOT NULL DEFAULT 0,
   price_estimate_note TEXT,
+  used_price REAL,
+  new_price REAL,
+  part_condition TEXT NOT NULL DEFAULT 'new',
   created_at TEXT DEFAULT (datetime('now'))
 );
 

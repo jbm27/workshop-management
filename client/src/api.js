@@ -388,6 +388,9 @@ export const api = {
       `${API}/customer-portal/${encodeURIComponent(token)}/documents/${encodeURIComponent(invoiceId)}/pdf`,
     approveItem: (token, quoteId, itemId, approved) =>
       api.post(`/customer-portal/${encodeURIComponent(token)}/quotes/${quoteId}/items/${itemId}/approve`, { approved }),
+    /** Customer picks a new or second-hand part on a quote item that offers both. */
+    chooseCondition: (token, quoteId, itemId, condition) =>
+      api.post(`/customer-portal/${encodeURIComponent(token)}/quotes/${quoteId}/items/${itemId}/condition`, { condition }),
     approveAllQuote: (token, quoteId) =>
       api.post(`/customer-portal/${encodeURIComponent(token)}/quotes/${quoteId}/approve-all`, {}),
     submitPaymentClaim: (token, invoiceId, data) =>

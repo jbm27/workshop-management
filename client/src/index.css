@@ -1396,3 +1396,19 @@ tr.lp-row:hover > td { background: #fafaf8; }
 .cf-portal .cf-est { font-size: 0.78rem; font-weight: 700; color: #92400e; white-space: nowrap; }
 .cf-portal .cf-est-note { display: flex; flex-direction: column; gap: 0.2rem; margin: 0.75rem 0; padding: 0.65rem 0.8rem; background: #fff8e6; border: 1px solid #f0c36d; border-radius: 10px; font-size: 0.86rem; }
 .cf-portal .cf-est-note strong { color: #92400e; }
+.used-tag { display: inline-block; margin-left: 0.35rem; font-size: 0.7rem; font-weight: 700; padding: 0.05rem 0.45rem; border-radius: 999px; background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; vertical-align: middle; }
+.used-btn { cursor: pointer; font-family: inherit; line-height: 1.4; }
+.used-add { margin-left: 0.35rem; font-size: 0.72rem; background: none; border: 0; padding: 0; color: var(--text-muted); text-decoration: underline; cursor: pointer; }
+.cf-portal .cf-used { min-width: 12.5rem; margin-top: 0.45rem; border: 1px solid #c7d2fe; background: #f5f7ff; border-radius: 10px; padding: 0.45rem 0.65rem; font-size: 0.86rem; max-width: 30rem; }
+.cf-portal .cf-used summary { cursor: pointer; font-weight: 600; color: #3730a3; }
+.cf-portal .cf-used-opts { display: flex; flex-direction: column; gap: 0.35rem; margin-top: 0.5rem; }
+.cf-portal .cf-used-opt { display: flex; gap: 0.4rem; font-size: 0.84rem; align-items: flex-start; text-align: left; background: #fff; border: 1px solid #d4d4d8; border-radius: 8px; padding: 0.45rem 0.6rem; font: inherit; color: inherit; cursor: pointer; }
+.cf-portal .cf-used-opt.on { border-color: #3730a3; box-shadow: 0 0 0 1px #3730a3; }
+.cf-portal .cf-used-opt:disabled { cursor: default; }
+.cf-portal .cf-used-opt:not(.on):disabled { opacity: 0.6; }
+.cf-portal .cf-used-radio { color: #3730a3; }
+.cf-portal .cf-used-sub { display: block; font-size: 0.78rem; color: #666; }
+.cf-portal .cf-used-warn { margin: 0.45rem 0 0; font-size: 0.8rem; color: #92400e; }
+.pp-src { font-size: 0.7rem; font-weight: 600; padding: 0 0.35rem; border-radius: 999px; background: #f1f1f1; color: #666; }
+.pp-src.ours { background: #e0f2fe; color: #075985; }
+.pp-src.used { background: #eef2ff; color: #3730a3; }

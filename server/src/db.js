@@ -443,6 +443,11 @@ function migrate(db) {
       }
     }
     // Invoice line → the approved quote line it came from (null for items typed straight onto the invoice).
+    // Second-hand option on a quote line: used_price (ex VAT), new_price (the new price, kept so the customer
+    // can switch back) and part_condition ('new' | 'used'), which the customer chooses in the portal.
+    for (const [col, type] of [['used_price', 'REAL'], ['new_price', 'REAL'], ['part_condition', "TEXT NOT NULL DEFAULT 'new'"]]) {
+      if (iiCols.length && !iiCols.includes(col)) db.run(`ALTER TABLE invoice_items ADD COLUMN ${col} ${type}`);
+    }
     // 1 = the unit price is an estimate from past prices (shown as "(est.)" with a "prices may vary" note)
     if (iiCols.length && !iiCols.includes('price_estimated')) {
       db.run('ALTER TABLE invoice_items ADD COLUMN price_estimated INTEGER NOT NULL DEFAULT 0');

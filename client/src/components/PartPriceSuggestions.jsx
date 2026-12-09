@@ -24,7 +24,7 @@ export function estimateNote(o) {
  * genuine (dealer) and aftermarket side by side, best match for this car first. Prices are before any
  * discount, ex VAT. Picking one fills the sale price and marks the line as an estimate.
  */
-export default function PartPriceSuggestions({ query, invoiceId, jobId, disabled = false, picked = null, onPick }) {
+export default function PartPriceSuggestions({ query, invoiceId, jobId, disabled = false, picked = null, onPick, onPickUsed }) {
   const [state, setState] = useState({ loading: false, data: null });
   const q = String(query || '').trim();
 
@@ -64,13 +64,21 @@ export default function PartPriceSuggestions({ query, invoiceId, jobId, disabled
           {o.description} · {o.vehicle || 'car not recorded'}
         </div>
         <div className="pp-meta">
-          <span className={`pp-match l${o.level}`}>{MATCH[o.level]}</span> {monthYear(o.date)}
+          <span className={`pp-match l${o.level}`}>{MATCH[o.level]}</span>{' '}
+          {o.source === 'workshop' ? <span className="pp-src ours">Our system</span> : <span className="pp-src">Mechanic Desk</span>}{' '}
+          {o.used && <span className="pp-src used">Second-hand</span>} {monthYear(o.date)}
           {o.matches > 1 ? ` · ${o.matches} times` : ''}
           {o.range && o.range[0] !== o.range[1] ? ` · ${kes(o.range[0])}–${kes(o.range[1]).replace('KES ', '')}` : ''}
         </div>
-        <button type="button" className="btn pp-use" onClick={() => onPick?.(o)}>
-          {isPicked ? '✓ Using this price' : `Use ${kes(o.price)}`}
-        </button>
+        {o.used && onPickUsed ? (
+          <button type="button" className="btn pp-use" onClick={() => onPickUsed(o)}>
+            Use {kes(o.price)} as the second-hand option
+          </button>
+        ) : (
+          <button type="button" className="btn pp-use" onClick={() => onPick?.(o)}>
+            {isPicked ? '✓ Using this price' : `Use ${kes(o.price)}`}
+          </button>
+        )}
       </div>
     );
   };
@@ -131,6 +139,49 @@ export function EstimateTag({ item, onCleared, readOnly = false }) {
       }}
     >
       Est. ✕
+    </button>
+  );
+}
+
+/**
+ * Second-hand option on a quote line (staff): shows the option / the customer's choice, and lets staff add,
+ * change or remove the second-hand price.
+ */
+export function UsedOptionTag({ item, onChanged, readOnly = false }) {
+  if (!item || String(item.type || '').toLowerCase() === 'labour' || String(item.type || '').toLowerCase() === 'header') return null;
+  const has = Number(item.used_price) > 0;
+  const edit = async () => {
+    const current = has ? String(item.used_price) : '';
+    const v = window.prompt(
+      `Second-hand price (ex VAT, each) for "${item.description}".\nThe customer can choose new or second-hand in the portal.\nLeave empty to remove the option.`,
+      current,
+    );
+    if (v === null) return;
+    const n = Number(String(v).replace(/[, ]/g, ''));
+    if (String(v).trim() !== '' && !(n > 0)) return alert('Enter a price, or leave it empty to remove the option.');
+    try {
+      await api.invoices.updateItem(item.invoice_id, item.id, { used_price: String(v).trim() === '' ? null : n });
+      onChanged?.();
+    } catch (e) {
+      alert(e.message);
+    }
+  };
+  if (!has) {
+    return readOnly ? null : (
+      <button type="button" className="used-add" onClick={edit} title="Offer the customer a second-hand part as a cheaper option">
+        + 2nd-hand option
+      </button>
+    );
+  }
+  const label =
+    item.part_condition === 'used'
+      ? `Customer chose 2nd-hand · new ${kes(item.new_price)}`
+      : `2nd-hand option ${kes(item.used_price)}`;
+  return readOnly ? (
+    <span className="used-tag">{label}</span>
+  ) : (
+    <button type="button" className="used-tag used-btn" onClick={edit} title="Change or remove the second-hand option">
+      {label} ✎
     </button>
   );
 }

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { setUsedOption, syncNewPriceAfterEdit } from '../quoteLineCondition.js';
 import { db, transactionSync } from '../db.js';
 import { config } from '../config.js';
 import {
@@ -936,6 +937,10 @@ invoicesRouter.post('/:id/items', (req, res) => {
     priceEstimated,
     priceEstimateNote,
   );
+  if (inv.type === 'quote' && Number(req.body.used_price) > 0) {
+    const newId = db.prepare('SELECT id FROM invoice_items WHERE invoice_id = ? ORDER BY id DESC LIMIT 1').get(req.params.id)?.id;
+    if (newId) setUsedOption(newId, req.body.used_price);
+  }
   if (inv.job_id) syncLabourLinesForJob(inv.job_id);
   else refreshInvoiceTotalsFromLineItems(req.params.id);
   const stockWarning = afterInvoiceLinesChanged(req.params.id);
@@ -1053,6 +1058,9 @@ invoicesRouter.patch('/:id/items/:itemId', (req, res) => {
     req.params.itemId,
     req.params.id
   );
+  // Second-hand option: { used_price: 12000 } adds / changes it, { used_price: null } removes it.
+  syncNewPriceAfterEdit(req.params.itemId);
+  if (req.body.used_price !== undefined && inv.type === 'quote') setUsedOption(req.params.itemId, req.body.used_price);
   // Staff can tick / untick "estimated price" (e.g. once the supplier confirms the real price).
   if (req.body.price_estimated !== undefined) {
     const est = req.body.price_estimated ? 1 : 0;
@@ -2201,8 +2209,20 @@ export function sendInvoicePdf(invoiceId, res, { allowProvisional = false } = {}
     const item = row.item;
     // Quote lines priced from past prices are marked (est.) (explained in the "prices may vary" box below).
     // Not *: on our quotes * already means non-genuine part.
-    const desc = `${item.description || ''}${inv.type === 'quote' && Number(item.price_estimated) === 1 ? ' (est.)' : ''}`;
-    const subtext = String(item.subtext || '').trim();
+    // ** = second-hand part (as in the footer: "**2nd hand parts come with limited warranty").
+    const isUsed = item.part_condition === 'used';
+    const desc = `${item.description || ''}${inv.type === 'quote' && Number(item.price_estimated) === 1 ? ' (est.)' : ''}${
+      isUsed && !/second.?hand/i.test(item.description || '') ? ' (second-hand) **' : isUsed ? ' **' : ''
+    }`;
+    let optionNote = '';
+    if (inv.type === 'quote' && Number(item.used_price) > 0) {
+      const newP = Number(item.new_price ?? item.unit_price) || 0;
+      const usedP = Number(item.used_price) || 0;
+      optionNote = isUsed
+        ? `Second-hand chosen. New part: ${kshFormat(newP)} each.`
+        : `Second-hand option: ${kshFormat(usedP)} each (${kshFormat(Math.max(0, newP - usedP))} less). May not last as long as new.`;
+    }
+    const subtext = [String(item.subtext || '').trim(), optionNote].filter(Boolean).join('\n');
     const qty = item.quantity || 1;
     const unitPrice = item.unit_price || 0;
     const amount = invoiceLineNet(item);
