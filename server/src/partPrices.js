@@ -13,7 +13,7 @@ import { existsSync, readFileSync } from 'fs';
 import { gunzipSync } from 'zlib';
 import { fileURLToPath } from 'url';
 import { db } from './db.js';
-import { normPartText, partTokens } from './partPriceText.js';
+import { normPartText, partTokens, canonVehicle, similarWord } from './partPriceText.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 /** Descriptions that say the part was second-hand. */
@@ -22,6 +22,22 @@ const HISTORY_FILE = path.join(__dirname, '..', 'data', 'part-price-history.json
 
 /** Franchise dealers: genuine parts. Everyone else is aftermarket / local. */
 const GENUINE_SUPPLIERS = [/toyota kenya/i, /simba colt/i, /subaru k/i, /dt dobie/i, /crown motors/i, /cmc motors/i, /isuzu/i];
+
+/**
+ * Dealers that only sell their own make. A line from one of them on another make is a mis-match in the old
+ * records (the purchase order belonged to a different part), so its supplier is not trusted.
+ */
+const DEALER_MAKES = [
+  [/toyota kenya/i, ['toyota', 'lexus']],
+  [/simba colt/i, ['mitsubishi']],
+  [/subaru k/i, ['subaru']],
+  [/isuzu/i, ['isuzu']],
+];
+function dealerMismatch(supplier, make) {
+  if (!supplier || !make) return false;
+  const d = DEALER_MAKES.find(([re]) => re.test(supplier));
+  return !!d && !d[1].includes(make);
+}
 
 export function supplierKind(name) {
   if (!name) return 'unknown';
@@ -55,7 +71,14 @@ function loadHistory() {
       supplier: r.s || '',
       source: 'mechanic_desk',
       tokens: partTokens(r.d),
+      car: canonVehicle(r.mk, r.md),
     }));
+    for (const rec of history) {
+      if (dealerMismatch(rec.supplier, rec.car.make)) {
+        rec.supplier = '';
+        rec.cost = null;
+      }
+    }
   } catch (e) {
     console.error('Could not read part price history:', e.message);
   }
@@ -92,55 +115,84 @@ function liveRecords() {
     source: 'workshop',
     used: r.part_condition === 'used' || USED_RE.test(r.description),
     tokens: partTokens(r.description),
+    car: canonVehicle(r.make, r.model),
   }));
 }
 
-/** 2 = same make and model, 1 = same make, 0 = other cars. */
-function vehicleMatch(rec, make, modelTokens) {
-  const rm = normPartText(rec.make).split(' ')[0];
-  if (!make || !rm || rm !== make) {
-    // Some records hold "Toyota Land Cruiser" in the make field.
-    return 0;
+/** Every word used in the history, with how often (for spelling matches). */
+let historyVocab = null;
+function vocabulary(records) {
+  if (!historyVocab) {
+    historyVocab = new Map();
+    for (const rec of loadHistory()) for (const t of rec.tokens) historyVocab.set(t, (historyVocab.get(t) || 0) + 1);
   }
-  if (!modelTokens.length) return 1;
-  const recModel = normPartText(`${rec.make} ${rec.model}`);
-  return modelTokens.every((t) => recModel.includes(t)) ? 2 : 1;
+  const vocab = new Map(historyVocab);
+  for (const rec of records) if (rec.source === 'workshop') for (const t of rec.tokens) vocab.set(t, (vocab.get(t) || 0) + 1);
+  return vocab;
 }
 
-/** Model words that matter for matching ("Land Cruiser Prado TX" → ["prado"] etc.). */
-function modelKeyTokens(model) {
-  const toks = normPartText(model)
-    .split(' ')
-    .filter((t) => t.length >= 2 && !/^\d+$/.test(t));
-  // Use the most specific word (Prado beats Land / Cruiser), keep at most two.
-  const generic = new Set(['land', 'cruiser', 'lc', 'l', 'c', 'gx', 'vx', 'tx', 'auto', 'manual', 'diesel', 'petrol', 'station', 'wagon']);
-  const specific = toks.filter((t) => !generic.has(t));
-  return (specific.length ? specific : toks).slice(0, 2);
+/** Words in past descriptions that count as this query word: itself, a misspelling of it, or (last word) a longer word it starts. */
+function wordMatches(q, vocab, isLast) {
+  const out = new Set([q]);
+  for (const w of vocab.keys()) {
+    if (w === q) continue;
+    if (isLast && q.length >= 2 && w.startsWith(q)) out.add(w);
+    else if (similarWord(q, w)) out.add(w);
+  }
+  return out;
+}
+
+/** 2 = same make and model, 1 = same make, 0 = another make (or the car is unknown). */
+function vehicleLevel(car, target) {
+  if (!target.make || !car.make || car.make !== target.make) return 0;
+  return target.family && car.family === target.family ? 2 : 1;
+}
+
+function median(nums) {
+  const a = [...nums].sort((x, y) => x - y);
+  const m = Math.floor(a.length / 2);
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
 }
 
 /**
  * Search past prices for a part on (ideally) the same car.
- * Returns { query, vehicle, options: [{ supplier, kind, price, date, description, vehicle, cost, matches, level, range }] }.
+ * Only the customer's make is shown when we know it (no Subaru prices on a Land Rover); other makes are
+ * counted in `other_makes` and returned only with includeOther. Misspelt past descriptions are matched too
+ * ("stearing" for "steering"); the spellings found are listed in `spellings`.
  */
-export function searchPartPrices({ q, make, model, limit = 6 }) {
+export function searchPartPrices({ q, make, model, limit = 6, includeOther = false }) {
   const qTokens = partTokens(q);
   if (!qTokens.length) return { query: q, options: [] };
-  const mk = normPartText(make).split(' ')[0] || '';
-  const modelTokens = modelKeyTokens(model);
-  const last = qTokens[qTokens.length - 1];
-  const head = qTokens.slice(0, -1);
+  const target = canonVehicle(make, model);
 
   const all = [...liveRecords(), ...loadHistory()];
+  const vocab = vocabulary(all);
+  const matchSets = qTokens.map((t, i) => wordMatches(t, vocab, i === qTokens.length - 1));
+
   const hits = [];
+  let otherMakes = 0;
+  const spellingCounts = new Map();
   for (const rec of all) {
     if (!(rec.price > 0)) continue;
     const t = rec.tokens;
-    if (!head.every((w) => t.includes(w))) continue;
-    if (!t.some((w) => w === last || w.startsWith(last))) continue;
-    hits.push({ rec, level: vehicleMatch(rec, mk, modelTokens), extra: t.length - qTokens.length });
+    const used = [];
+    let ok = true;
+    for (let i = 0; i < matchSets.length; i++) {
+      const w = t.find((x) => matchSets[i].has(x));
+      if (!w) { ok = false; break; }
+      if (w !== qTokens[i] && !w.startsWith(qTokens[i])) used.push(w);
+    }
+    if (!ok) continue;
+    const level = vehicleLevel(rec.car, target);
+    if (target.make && level === 0) {
+      otherMakes++;
+      if (!includeOther) continue;
+    }
+    for (const w of used) spellingCounts.set(w, (spellingCounts.get(w) || 0) + 1);
+    hits.push({ rec, level, extra: t.length - qTokens.length });
   }
-  if (!hits.length) return { query: q, options: [] };
-
+  const spellings = [...spellingCounts].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([word, count]) => ({ word, count }));
+  if (!hits.length) return { query: q, options: [], other_makes: otherMakes, spellings, make: target.make, family: target.family };
   // Best record per supplier: closest car, then closest description, then most recent.
   // How closely the name matches: 0 = same words, 1 = one extra word ("front windscreen"), 2 = more.
   const closeness = (h) => Math.min(Math.max(h.extra, 0), 2);
@@ -165,7 +217,14 @@ export function searchPartPrices({ q, make, model, limit = 6 }) {
   const options = [];
   for (const [label, g] of groups) {
     g.hits.sort(better);
-    const best = g.hits[0];
+    // Skip one-off odd prices (typos, a different part with the same name): with 3+ comparable sales,
+    // a price under a third or over 3x the middle price is not used as the estimate.
+    let best = g.hits[0];
+    const peers = g.hits.filter((h) => h.level === best.level && closeness(h) === closeness(best));
+    if (peers.length >= 3) {
+      const mid = median(peers.map((h) => h.rec.price));
+      best = peers.find((h) => h.rec.price >= mid / 3 && h.rec.price <= mid * 3) || best;
+    }
     const same = g.hits.filter((h) => h.level === best.level && closeness(h) === closeness(best));
     const recent = same.slice(0, 5).map((h) => h.rec.price);
     options.push({
@@ -174,7 +233,7 @@ export function searchPartPrices({ q, make, model, limit = 6 }) {
       price: best.rec.price,
       date: best.rec.date,
       description: best.rec.description,
-      vehicle: [best.rec.make, best.rec.model].filter(Boolean).join(' '),
+      vehicle: [best.rec.make, best.rec.model].filter(Boolean).join(' ') || 'car not recorded',
       cost: best.rec.cost,
       level: best.level,
       exact: best.extra <= 0,
@@ -200,5 +259,5 @@ export function searchPartPrices({ q, make, model, limit = 6 }) {
   const top = options.slice(0, limit);
   const genuine = options.find((o) => o.kind === 'genuine' && o.level >= 1);
   if (genuine && !top.includes(genuine)) top[top.length - 1] = genuine;
-  return { query: q, options: top };
+  return { query: q, options: top, other_makes: includeOther ? 0 : otherMakes, spellings, make: target.make, family: target.family };
 }

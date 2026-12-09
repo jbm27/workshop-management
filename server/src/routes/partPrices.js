@@ -25,6 +25,6 @@ partPricesRouter.get('/', requireAdminAuth, (req, res) => {
     make = v?.make || '';
     model = v?.model || '';
   }
-  const out = searchPartPrices({ q, make, model });
+  const out = searchPartPrices({ q, make, model, includeOther: req.query.include_other === '1' });
   res.json({ ...out, vehicle: [make, model].filter(Boolean).join(' ') });
 });

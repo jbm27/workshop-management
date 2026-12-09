@@ -14,6 +14,13 @@ function monthYear(iso) {
 
 const MATCH = { 2: 'Same model', 1: 'Same make', 0: 'Other car' };
 
+/** "land rover" → "Land Rover", "bmw" → "BMW". */
+function makeName(m) {
+  if (!m) return '';
+  if (['bmw', 'mg'].includes(m)) return m.toUpperCase();
+  return m.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+}
+
 /** Short note stored on the quote line: where the estimate came from. */
 export function estimateNote(o) {
   return [o.supplier, monthYear(o.date), o.vehicle].filter(Boolean).join(' · ');
@@ -26,7 +33,9 @@ export function estimateNote(o) {
  */
 export default function PartPriceSuggestions({ query, invoiceId, jobId, disabled = false, picked = null, onPick, onPickUsed }) {
   const [state, setState] = useState({ loading: false, data: null });
+  const [showOther, setShowOther] = useState(false);
   const q = String(query || '').trim();
+  useEffect(() => setShowOther(false), [q]);
 
   useEffect(() => {
     if (disabled || q.length < 3) {
@@ -37,7 +46,7 @@ export default function PartPriceSuggestions({ query, invoiceId, jobId, disabled
     const timer = setTimeout(() => {
       setState((s) => ({ ...s, loading: true }));
       api.partPrices
-        .search({ q, invoice_id: invoiceId, job_id: jobId })
+        .search({ q, invoice_id: invoiceId, job_id: jobId, include_other: showOther ? 1 : undefined })
         .then((data) => !cancelled && setState({ loading: false, data }))
         .catch(() => !cancelled && setState({ loading: false, data: null }));
     }, 300);
@@ -45,7 +54,7 @@ export default function PartPriceSuggestions({ query, invoiceId, jobId, disabled
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [q, invoiceId, jobId, disabled]);
+  }, [q, invoiceId, jobId, disabled, showOther]);
 
   if (disabled || q.length < 3) return null;
   const options = state.data?.options || [];
@@ -92,7 +101,33 @@ export default function PartPriceSuggestions({ query, invoiceId, jobId, disabled
         </span>
         {state.loading && <span className="pp-sub"> · searching…</span>}
       </div>
-      {!state.loading && options.length === 0 && <p className="pp-empty">No past prices found for “{q}”. Try fewer or different words.</p>}
+      {state.data?.spellings?.length > 0 && (
+        <p className="pp-empty">
+          Also matched old spellings: {state.data.spellings.map((x) => `“${x.word}” (${x.count})`).join(', ')}
+        </p>
+      )}
+      {!state.loading && options.length === 0 && (
+        <p className="pp-empty">
+          No past prices found for “{q}”{state.data?.make && !showOther ? ` on a ${makeName(state.data.make)}` : ''}. Try fewer or
+          different words.
+        </p>
+      )}
+      {!showOther && state.data?.other_makes > 0 && (
+        <p className="pp-empty">
+          Only showing {makeName(state.data.make) || 'this make'} prices.{' '}
+          <button type="button" className="used-add" style={{ marginLeft: 0 }} onClick={() => setShowOther(true)}>
+            Show other makes too ({state.data.other_makes})
+          </button>
+        </p>
+      )}
+      {showOther && (
+        <p className="pp-empty">
+          Including other makes (marked “Other car”).{' '}
+          <button type="button" className="used-add" style={{ marginLeft: 0 }} onClick={() => setShowOther(false)}>
+            Only this make
+          </button>
+        </p>
+      )}
       {options.length > 0 && (
         <div className="pp-cols">
           <div>
