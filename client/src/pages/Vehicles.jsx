@@ -14,9 +14,9 @@ export default function Vehicles() {
   const load = () => {
     setLoadError('');
     return api.vehicles
-      .list({ q })
+      .list({ q: q || undefined, limit: 200 })
       .then((rows) => {
-        setList(rows);
+        setList(Array.isArray(rows) ? rows : []);
         setLoadError('');
       })
       .catch((err) => {
@@ -39,7 +39,7 @@ export default function Vehicles() {
   useEffect(() => {
     if (!modal) return;
     if (!customers.length) {
-      api.customers.list({ limit: 2000 }).then(setCustomers).catch(console.error);
+      api.customers.list({ limit: 1000 }).then(setCustomers).catch(console.error);
     }
   }, [modal, customers.length]);
 

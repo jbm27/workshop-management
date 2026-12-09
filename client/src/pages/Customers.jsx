@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 
+const CUSTOMERS_PAGE_SIZE = 200;
+
 export default function Customers() {
   const [list, setList] = useState([]);
   const [q, setQ] = useState('');
@@ -13,9 +15,9 @@ export default function Customers() {
   const load = () => {
     setLoadError('');
     return api.customers
-      .list(q)
+      .list({ q: q || undefined, limit: CUSTOMERS_PAGE_SIZE })
       .then((rows) => {
-        setList(rows);
+        setList(Array.isArray(rows) ? rows : []);
         setLoadError('');
       })
       .catch((err) => {
@@ -163,6 +165,13 @@ export default function Customers() {
                   </td>
                 </tr>
               ))}
+              {!loading && !loadError && list.length >= CUSTOMERS_PAGE_SIZE && (
+                <tr>
+                  <td colSpan={4} style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                    Showing the first {CUSTOMERS_PAGE_SIZE} customers (A–Z). Use search to find someone further down the list.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
           {portalModal && (

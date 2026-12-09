@@ -75,10 +75,10 @@ export default function Invoices() {
   useEffect(() => {
     if (modal !== 'create') return;
     if (!customers.length) {
-      api.customers.list({ limit: 2000 }).then(setCustomers).catch(console.error);
+      api.customers.list({ limit: 1000 }).then(setCustomers).catch(console.error);
     }
     if (!vehicles.length) {
-      api.vehicles.list({ limit: 2000 }).then(setVehicles).catch(console.error);
+      api.vehicles.list({ limit: 1000 }).then(setVehicles).catch(console.error);
     }
   }, [modal, customers.length, vehicles.length]);
 

@@ -6,19 +6,22 @@ export const customersRouter = Router();
 
 customersRouter.get('/', (req, res) => {
   const q = (req.query.q || '').trim();
-  const paging = parseLimitOffset(req.query, { defaultLimit: 2000, maxLimit: 5000 });
+  // Keep the default page small — unlimited / 2000-row lists freeze the UI after MechanicDesk import.
+  const paging = parseLimitOffset(req.query, { defaultLimit: 200, maxLimit: 2000 });
+  // List payload omits portal_token (only needed when minting a portal link).
+  const listCols = `id, name, company_name, registration_number, email, phone, address, notes, created_at, updated_at`;
   let sql;
   let params = [];
   if (q) {
     sql = `
-      SELECT * FROM customers
+      SELECT ${listCols} FROM customers
       WHERE name LIKE ? OR email LIKE ? OR phone LIKE ? OR IFNULL(company_name, '') LIKE ? OR IFNULL(registration_number, '') LIKE ?
       ORDER BY name
     `;
     const like = `%${q}%`;
     params = [like, like, like, like, like];
   } else {
-    sql = 'SELECT * FROM customers ORDER BY name';
+    sql = `SELECT ${listCols} FROM customers ORDER BY name`;
   }
   const paged = appendLimitOffset(sql, params, paging);
   res.json(db.prepare(paged.sql).all(...paged.params));

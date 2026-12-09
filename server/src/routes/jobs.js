@@ -287,17 +287,21 @@ jobsRouter.get('/', requireAdminAuth, (req, res) => {
   const status = req.query.status;
   const q = (req.query.q || '').trim();
   const scope = String(req.query.scope || '').trim().toLowerCase();
-  const paging = parseLimitOffset(req.query, { defaultLimit: 500, maxLimit: 2000 });
+  const paging = parseLimitOffset(req.query, { defaultLimit: 200, maxLimit: 2000 });
+  // Board/list only needs these columns — avoid SELECT j.* + per-row task_count (unused by client, expensive).
+  const listSelect = `
+    SELECT j.id, j.job_number, j.status, j.description, j.is_repeat_job, j.created_at, j.customer_id, j.vehicle_id,
+      v.registration, v.make, v.model, c.name as customer_name
+  `;
   let sql;
   let params = [];
-  const taskCountSelect = '(SELECT COUNT(*) FROM job_tasks WHERE job_id = j.id) as task_count';
   const mechanicStatusFilter = isM ? `AND j.status IN ('in_progress','vehicle_released')` : '';
   if (isM && status && !MECHANIC_ALLOWED_JOB_STATUSES.includes(String(status))) {
     return res.json([]);
   }
   if (status) {
     sql = `
-      SELECT j.*, v.registration, v.make, v.model, c.name as customer_name, ${taskCountSelect}
+      ${listSelect}
       FROM jobs j
       JOIN vehicles v ON j.vehicle_id = v.id
       LEFT JOIN customers c ON j.customer_id = c.id
@@ -307,7 +311,7 @@ jobsRouter.get('/', requireAdminAuth, (req, res) => {
     params = [status];
   } else if (q) {
     sql = `
-      SELECT j.*, v.registration, v.make, v.model, c.name as customer_name, ${taskCountSelect}
+      ${listSelect}
       FROM jobs j
       JOIN vehicles v ON j.vehicle_id = v.id
       LEFT JOIN customers c ON j.customer_id = c.id
@@ -322,7 +326,7 @@ jobsRouter.get('/', requireAdminAuth, (req, res) => {
   } else {
     const activeOnly = scope === 'active' || (!scope && !isM);
     sql = `
-      SELECT j.*, v.registration, v.make, v.model, c.name as customer_name, ${taskCountSelect}
+      ${listSelect}
       FROM jobs j
       JOIN vehicles v ON j.vehicle_id = v.id
       LEFT JOIN customers c ON j.customer_id = c.id
