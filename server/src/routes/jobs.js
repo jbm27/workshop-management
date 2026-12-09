@@ -299,30 +299,38 @@ jobsRouter.get('/', requireAdminAuth, (req, res) => {
   if (isM && status && !MECHANIC_ALLOWED_JOB_STATUSES.includes(String(status))) {
     return res.json([]);
   }
+  const searchSql = q
+    ? `(j.job_number LIKE ? OR IFNULL(j.description, '') LIKE ? OR jtk.description LIKE ? OR v.registration LIKE ? OR IFNULL(c.name, '') LIKE ? OR IFNULL(c.company_name, '') LIKE ?)`
+    : '';
+  const searchJoin = q ? `LEFT JOIN job_tasks jtk ON jtk.job_id = j.id` : '';
+  const like = q ? `%${q}%` : '';
+  const searchParams = q ? [like, like, like, like, like, like] : [];
   if (status) {
     sql = `
       ${listSelect}
       FROM jobs j
       JOIN vehicles v ON j.vehicle_id = v.id
       LEFT JOIN customers c ON j.customer_id = c.id
+      ${searchJoin}
       WHERE j.status = ? ${mechanicStatusFilter}
+        ${q ? `AND ${searchSql}` : ''}
+      ${q ? 'GROUP BY j.id' : ''}
       ORDER BY j.created_at DESC
     `;
-    params = [status];
+    params = [status, ...searchParams];
   } else if (q) {
     sql = `
       ${listSelect}
       FROM jobs j
       JOIN vehicles v ON j.vehicle_id = v.id
       LEFT JOIN customers c ON j.customer_id = c.id
-      LEFT JOIN job_tasks jtk ON jtk.job_id = j.id
-      WHERE (j.job_number LIKE ? OR IFNULL(j.description, '') LIKE ? OR jtk.description LIKE ? OR v.registration LIKE ? OR (c.name LIKE ?))
+      ${searchJoin}
+      WHERE ${searchSql}
         ${isM ? `AND j.status IN ('in_progress','vehicle_released')` : ''}
       GROUP BY j.id
       ORDER BY j.created_at DESC
     `;
-    const like = `%${q}%`;
-    params = [like, like, like, like, like];
+    params = searchParams;
   } else {
     const activeOnly = scope === 'active' || (!scope && !isM);
     sql = `
