@@ -117,12 +117,18 @@ export default function Jobs() {
   const load = () => {
     setLoadError('');
     const params = {
-      status: status || undefined,
       q: q || undefined,
       limit: JOBS_PAGE_SIZE,
     };
     // Default board = open workshop jobs only (not 9k completed history).
-    if (!status && !q) params.scope = 'active';
+    // "all" opts into recent jobs across every status (API: any scope other than active).
+    if (status === 'all') {
+      params.scope = 'all';
+    } else if (status) {
+      params.status = status;
+    } else if (!q) {
+      params.scope = 'active';
+    }
     return api.jobs
       .list(params)
       .then((rows) => {
@@ -360,8 +366,9 @@ export default function Jobs() {
   const showRepeatVehicleHandover =
     !form.is_repeat_job || (Boolean(form.related_job_id) && form.related_job_status !== 'in_progress');
   const repeatParentCompleted = form.is_repeat_job && form.related_job_status === 'completed';
-  const filteringByStatus = Boolean(status);
-  const activeJobs = filteringByStatus
+  const filteringByStatus = Boolean(status) && status !== 'all';
+  const viewingAllRecent = status === 'all';
+  const activeJobs = filteringByStatus || viewingAllRecent
     ? list
     : list.filter((j) => {
         const s = String(j.status);
@@ -369,9 +376,9 @@ export default function Jobs() {
       });
   const completedFromList = list.filter((j) => String(j.status) === 'completed');
   const cancelledFromList = list.filter((j) => String(j.status) === 'cancelled');
-  const completedRows = filteringByStatus || q ? completedFromList : completedJobs;
-  const cancelledRows = filteringByStatus || q ? cancelledFromList : cancelledJobs;
-  const showHistorySections = !filteringByStatus && !q;
+  const completedRows = filteringByStatus || viewingAllRecent || q ? completedFromList : completedJobs;
+  const cancelledRows = filteringByStatus || viewingAllRecent || q ? cancelledFromList : cancelledJobs;
+  const showHistorySections = !filteringByStatus && !viewingAllRecent && !q;
 
   return (
     <>
@@ -381,15 +388,23 @@ export default function Jobs() {
           You can open jobs that are <strong>in progress</strong> or <strong>vehicle released</strong> to view mileage and log test drives.
         </p>
       )}
+      {!isMechanic && !q && !status && (
+        <p style={{ color: 'var(--text-muted)', marginTop: '-0.35rem', marginBottom: '1rem', maxWidth: '46rem' }}>
+          Showing <strong>open workshop jobs</strong> only. MechanicDesk / completed history is not gone —
+          choose <strong>Complete</strong> or <strong>All recent</strong> in the status filter, search by job # or plate,
+          or open <strong>Completed jobs</strong> below.
+        </p>
+      )}
       <div className="search-bar">
         <input
           type="search"
-          placeholder="Search job number, description, registration…"
+          placeholder="Search job #, plate, customer, description (includes completed)…"
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
         <select value={status} onChange={(e) => setStatus(e.target.value)} className="btn" style={{ width: 'auto' }}>
-          <option value="">All statuses</option>
+          <option value="">Open jobs</option>
+          <option value="all">All recent</option>
           <option value="in_progress">In progress</option>
           <option value="vehicle_released">Vehicle released</option>
           <option value="completed">Complete</option>
@@ -432,9 +447,11 @@ export default function Jobs() {
               {!loading && !loadError && activeJobs.length === 0 && (
                 <tr>
                   <td colSpan={6} className="empty">
-                    {showHistorySections || completedRows.length > 0 || cancelledRows.length > 0
-                      ? 'No active jobs.'
-                      : 'No jobs'}
+                    {showHistorySections
+                      ? 'No open jobs. Use status → Complete / All recent, search, or Completed jobs below for imported history.'
+                      : viewingAllRecent
+                        ? 'No recent jobs.'
+                        : 'No jobs'}
                   </td>
                 </tr>
               )}
@@ -477,7 +494,7 @@ export default function Jobs() {
               className="btn"
               onClick={() => setShowCompletedJobs((v) => !v)}
             >
-              {showCompletedJobs ? 'Hide' : 'Show recent'}
+              {showCompletedJobs ? 'Hide history' : 'Show completed history'}
             </button>
           </div>
           {showCompletedJobs && (
@@ -539,7 +556,7 @@ export default function Jobs() {
               className="btn"
               onClick={() => setShowCancelledJobs((v) => !v)}
             >
-              {showCancelledJobs ? 'Hide' : 'Show recent'}
+              {showCancelledJobs ? 'Hide history' : 'Show cancelled history'}
             </button>
           </div>
           {showCancelledJobs && (
