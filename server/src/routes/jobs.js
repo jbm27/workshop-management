@@ -11,13 +11,12 @@ import { streamJobSummaryPdf } from '../jobSummaryPdf.js';
 import { streamJobTasksPdf } from '../jobTasksPdf.js';
 import { deductOutstandingStockForJob } from '../invoiceStockDeduction.js';
 import {
-  JOB_INVOICE_SEQUENCE_BASELINE,
   QUOTE_SEQUENCE_BASELINE,
   normalizeDocumentNumber,
   isJobNumberTaken,
-  isInvoiceNumberTaken,
   bumpSequenceFromJobNumber,
   invoiceNumberForJobOrNext,
+  nextJobNumber,
 } from '../sequences.js';
 import {
   checkJobIntakeHandover,
@@ -49,15 +48,6 @@ function assertNotMechanic(req, res) {
     return false;
   }
   return true;
-}
-
-function nextJobNumber() {
-  const row = db.prepare('SELECT value FROM sequences WHERE name = ?').get('job_number');
-  let next = (row?.value ?? JOB_INVOICE_SEQUENCE_BASELINE) + 1;
-  // Skip numbers already used by a job or by an invoice, so the job's invoice can be INV-{same number}.
-  while (isJobNumberTaken(`J${next}`) || isInvoiceNumberTaken(`INV-${next}`)) next += 1;
-  db.prepare('UPDATE sequences SET value = ? WHERE name = ?').run(next, 'job_number');
-  return `J${next}`;
 }
 
 const jobDetailSql = `
