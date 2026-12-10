@@ -6,6 +6,7 @@ import JobInvoiceLpoIprPanel from '../components/JobInvoiceLpoIprPanel';
 import JobAttachments from '../components/JobAttachments';
 import InvoiceLineVatSelect from '../components/InvoiceLineVatSelect';
 import StockItemSearchInput from '../components/StockItemSearchInput';
+import HistoricalPriceHint from '../components/HistoricalPriceHint';
 import { useAdmin } from '../auth/AdminContext';
 import { formatStockItemLabel } from '../utils/stockItemLabel';
 import {
@@ -2767,6 +2768,13 @@ export default function JobDetail() {
                     <button type="button" className="btn" onClick={() => { setAddInvoiceItem(false); setInvoiceLineDraft(emptyStockLineDraft()); }}>Cancel</button>
                   </div>
                 </div>
+                <HistoricalPriceHint
+                  query={invoiceLineDraft.query}
+                  stockItemId={invoiceLineDraft.stockItemId}
+                  onApplyPrice={(price) =>
+                    setInvoiceLineDraft((d) => ({ ...d, unitPrice: String(price) }))
+                  }
+                />
                 <InvoiceLineSubtextField />
               </form>
             )}
@@ -3389,6 +3397,13 @@ export default function JobDetail() {
                     <button type="button" className="btn" onClick={() => { setAddQuoteItem(false); setQuoteLineDraft(emptyStockLineDraft()); }}>Cancel</button>
                   </div>
                 </div>
+                <HistoricalPriceHint
+                  query={quoteLineDraft.query}
+                  stockItemId={quoteLineDraft.stockItemId}
+                  onApplyPrice={(price) =>
+                    setQuoteLineDraft((d) => ({ ...d, unitPrice: String(price) }))
+                  }
+                />
                 <InvoiceLineSubtextField />
               </form>
             )}
