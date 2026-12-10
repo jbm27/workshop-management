@@ -15,6 +15,8 @@
  *
  * Idempotent: skips jobs/invoices whose J{n} / INV-{n} (or -2 suffix variants already
  * present) already exist. KRA backfill only fills empty customers.registration_number.
+ * After APPLY, job/invoice sequences are synced per-type to the dense MAX (outliers
+ * like INV-2223xxx do not move the next job number).
  *
  * Duplicate MechanicDesk job/invoice numbers get suffixes: J38089, J38089-2, …
  *
@@ -27,7 +29,7 @@ import { existsSync, writeFileSync, mkdirSync, statSync } from 'fs';
 import { fileURLToPath } from 'url';
 import xlsxPkg from 'xlsx';
 import { initDb, db, dbPath, transactionSync, persistDb, readDbFileStats } from '../db.js';
-import { JOB_INVOICE_SEQUENCE_BASELINE } from '../sequences.js';
+import { syncDocumentSequencesFromExisting } from '../sequences.js';
 
 const xlsx = xlsxPkg.default || xlsxPkg;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -194,29 +196,6 @@ function rebuildVehicleIndexes(maps) {
   for (const [reg, list] of maps.vehicleByRegMulti) {
     if (list.length === 1) maps.vehicleByReg.set(reg, list[0].id);
   }
-}
-
-function bumpSequencesPastMax(maxJobNum, maxInvNum) {
-  const target = Math.max(
-    maxJobNum || 0,
-    maxInvNum || 0,
-    JOB_INVOICE_SEQUENCE_BASELINE,
-  );
-  if (!Number.isFinite(target) || target <= 0) return;
-  for (const name of ['job_number', 'invoice_number']) {
-    db.prepare('INSERT OR IGNORE INTO sequences (name, value) VALUES (?, ?)').run(name, JOB_INVOICE_SEQUENCE_BASELINE);
-    const row = db.prepare('SELECT value FROM sequences WHERE name = ?').get(name);
-    const current = Number(row?.value) || JOB_INVOICE_SEQUENCE_BASELINE;
-    if (target > current) {
-      db.prepare('UPDATE sequences SET value = ? WHERE name = ?').run(target, name);
-    }
-  }
-}
-
-function extractNumericDocPart(doc, prefix) {
-  const m = new RegExp(`^${prefix}(\\d+)(?:-(\\d+))?$`, 'i').exec(String(doc || ''));
-  if (!m) return 0;
-  return parseInt(m[1], 10) || 0;
 }
 
 async function main() {
@@ -778,16 +757,13 @@ async function main() {
     console.log(`Invoices progress: ${Math.min(start + INV_CHUNK, invoicesToInsert.length)}/${invoicesToInsert.length}`);
   }
 
-  // Bump sequences past max imported numeric parts
-  let maxNum = JOB_INVOICE_SEQUENCE_BASELINE;
-  for (const doc of [...maps.jobDocToId.keys(), ...jobDocs.filter(Boolean)]) {
-    maxNum = Math.max(maxNum, extractNumericDocPart(doc, 'J'));
-  }
-  for (const doc of [...maps.invDocToId.keys(), ...invDocs.filter(Boolean)]) {
-    maxNum = Math.max(maxNum, extractNumericDocPart(doc, 'INV-'));
-  }
-  bumpSequencesPastMax(maxNum, maxNum);
-  console.log(`Sequences bumped to at least ${maxNum}`);
+  // Per-type dense MAX (do not copy INV-2223xxx outliers onto the job sequence).
+  const seqSync = syncDocumentSequencesFromExisting();
+  const jobSeq = seqSync?.job_number?.value;
+  const invSeq = seqSync?.invoice_number?.value;
+  console.log(
+    `Sequences synced — job_number=${jobSeq} (next J${(jobSeq || 0) + 1}), invoice_number=${invSeq} (next INV-${(invSeq || 0) + 1})`,
+  );
 
   // Force-flush memory → DB_PATH, then prove the file on disk actually grew / has the rows.
   const flushed = persistDb();

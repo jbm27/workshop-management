@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync, existsSync, unlinkSync, statSync, renameSy
 import path from 'path';
 import { fileURLToPath } from 'url';
 import crypto from 'crypto';
+import { syncDocumentSequences } from './sequenceNumbers.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dbPath = process.env.DB_PATH || path.join(__dirname, '..', 'db', 'workshop.db');
@@ -160,6 +161,39 @@ function sqlJsGet(database, sql, params = []) {
   const row = stmt.getAsObject();
   stmt.free();
   return row;
+}
+
+function sqlJsAll(database, sql, params = []) {
+  const stmt = database.prepare(sql);
+  stmt.bind(params);
+  const rows = [];
+  while (stmt.step()) rows.push(stmt.getAsObject());
+  stmt.free();
+  return rows;
+}
+
+/** Must match sequences.js JOB_INVOICE_SEQUENCE_BASELINE / QUOTE_SEQUENCE_BASELINE (no import — cycle). */
+const MIGRATE_JOB_INVOICE_BASELINE = 47092;
+const MIGRATE_QUOTE_BASELINE = 2437;
+
+function syncSequencesDuringMigrate(database) {
+  const result = syncDocumentSequences({
+    all: (sql, params = []) => sqlJsAll(database, sql, params),
+    get: (sql, params = []) => sqlJsGet(database, sql, params),
+    run: (sql, params = []) => {
+      database.run(sql, params);
+    },
+    jobInvoiceBaseline: MIGRATE_JOB_INVOICE_BASELINE,
+    quoteBaseline: MIGRATE_QUOTE_BASELINE,
+  });
+  const changed = Object.entries(result).filter(([, r]) => r.action !== 'keep');
+  if (changed.length) {
+    console.log(
+      '[workshop-db] Document sequences synced:',
+      changed.map(([name, r]) => `${name} ${r.previous} → ${r.value} (${r.action})`).join('; '),
+    );
+  }
+  return result;
 }
 
 function migrate(db) {
@@ -1124,17 +1158,22 @@ function migrate(db) {
     console.error('[workshop-db] Bootstrap admin seed (migrate) failed:', e?.message || e);
   }
 
-  // One-time: continue job/invoice numbering from MechanicDesk (next = 47093).
+  // One-time floor: continue job/invoice numbering from MechanicDesk (next = 47093).
+  // Never lower a higher value already on disk (import bump / live workshop series).
   try {
     const migrated = sqlJsGet(db, "SELECT key FROM app_settings WHERE key = 'sequences_baseline_47093'");
     if (!migrated) {
-      const baseline = 47092;
-      for (const name of ['job_number', 'invoice_number', 'quote_number']) {
+      const baseline = MIGRATE_JOB_INVOICE_BASELINE;
+      for (const name of ['job_number', 'invoice_number']) {
         db.run('INSERT OR IGNORE INTO sequences (name, value) VALUES (?, ?)', [name, baseline]);
-        db.run('UPDATE sequences SET value = ? WHERE name = ?', [baseline, name]);
+        const row = sqlJsGet(db, 'SELECT value FROM sequences WHERE name = ?', [name]);
+        const current = Number(row?.value) || 0;
+        if (current < baseline) {
+          db.run('UPDATE sequences SET value = ? WHERE name = ?', [baseline, name]);
+        }
       }
       db.run("INSERT INTO app_settings (key, value_real) VALUES ('sequences_baseline_47093', 1)");
-      console.log(`[workshop-db] Sequences set — next job J${baseline + 1}, next invoice INV-${baseline + 1}`);
+      console.log(`[workshop-db] Sequences floor — next job at least J${baseline + 1}`);
     }
   } catch (e) {
     console.error('[workshop-db] sequences_baseline_47093 migration:', e?.message || e);
@@ -1144,11 +1183,15 @@ function migrate(db) {
   try {
     const quoteMigrated = sqlJsGet(db, "SELECT key FROM app_settings WHERE key = 'quote_sequence_baseline_2438'");
     if (!quoteMigrated) {
-      const quoteBaseline = 2437;
+      const quoteBaseline = MIGRATE_QUOTE_BASELINE;
       db.run('INSERT OR IGNORE INTO sequences (name, value) VALUES (?, ?)', ['quote_number', quoteBaseline]);
-      db.run('UPDATE sequences SET value = ? WHERE name = ?', [quoteBaseline, 'quote_number']);
+      const row = sqlJsGet(db, "SELECT value FROM sequences WHERE name = 'quote_number'");
+      const current = Number(row?.value) || 0;
+      if (current < quoteBaseline) {
+        db.run('UPDATE sequences SET value = ? WHERE name = ?', [quoteBaseline, 'quote_number']);
+      }
       db.run("INSERT INTO app_settings (key, value_real) VALUES ('quote_sequence_baseline_2438', 1)");
-      console.log(`[workshop-db] Quote sequence set — next quote QUO-${quoteBaseline + 1}`);
+      console.log(`[workshop-db] Quote sequence floor — next quote at least QUO-${quoteBaseline + 1}`);
     }
   } catch (e) {
     console.error('[workshop-db] quote_sequence_baseline_2438 migration:', e?.message || e);
@@ -1168,6 +1211,13 @@ function migrate(db) {
     db.run('CREATE INDEX IF NOT EXISTS idx_vehicles_registration ON vehicles(registration)');
   } catch (e) {
     console.error('[workshop-db] list-perf indexes:', e?.message || e);
+  }
+
+  // Every startup: sequences = max(current, MAX dense J/INV/QUO). Clamps isolated 2.2M outliers.
+  try {
+    syncSequencesDuringMigrate(db);
+  } catch (e) {
+    console.error('[workshop-db] document sequence sync:', e?.message || e);
   }
 }
 
@@ -1309,6 +1359,11 @@ export async function initDb() {
     }
   } catch (e) {
     console.error('[workshop-db] Bootstrap admin seed (new db) failed:', e?.message || e);
+  }
+  try {
+    syncSequencesDuringMigrate(_db);
+  } catch (e) {
+    console.error('[workshop-db] document sequence sync (new db):', e?.message || e);
   }
   save();
   return _db;
