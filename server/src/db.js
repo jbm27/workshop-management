@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import crypto from 'crypto';
 import { syncDocumentSequences } from './sequenceNumbers.js';
+import { remapStrayJ2223271, STRAY_JOB_FROM, STRAY_JOB_TO } from './remapStrayJobNumber.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dbPath = process.env.DB_PATH || path.join(__dirname, '..', 'db', 'workshop.db');
@@ -1211,6 +1212,25 @@ function migrate(db) {
     db.run('CREATE INDEX IF NOT EXISTS idx_vehicles_registration ON vehicles(registration)');
   } catch (e) {
     console.error('[workshop-db] list-perf indexes:', e?.message || e);
+  }
+
+  // One stray job (J2223271) — remap before sequence sync so dense MAX includes J47611.
+  try {
+    const remap = remapStrayJ2223271({
+      get: (sql, params = []) => sqlJsGet(db, sql, params),
+      run: (sql, params = []) => {
+        db.run(sql, params);
+      },
+    });
+    if (remap.action === 'remapped') {
+      console.log(
+        `[workshop-db] Remapped ${STRAY_JOB_FROM} → ${STRAY_JOB_TO} (job id ${remap.jobId}, invoice ${remap.invoice})`,
+      );
+    } else if (remap.action === 'blocked') {
+      console.warn(`[workshop-db] Remap ${STRAY_JOB_FROM} skipped: ${remap.reason}`);
+    }
+  } catch (e) {
+    console.error('[workshop-db] remap J2223271:', e?.message || e);
   }
 
   // Every startup: sequences = max(current, MAX dense J/INV/QUO). Clamps isolated 2.2M outliers.
