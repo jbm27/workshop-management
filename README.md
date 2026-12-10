@@ -20,13 +20,12 @@ A workshop and garage management application inspired by MechanicDesk, tailored 
 
 ## Environments (production vs development)
 
-Hosted **production** is Vercel + one Railway API with `/data/workshop.db`.  
-There must be a **separate** Railway development service and volume so experiments never hit live data.
+Railway project **`lucky-appreciation`** already has **`production`** and **`development`** environments (service `workshop-management` + its own volume). Vercel Production → production API; Vercel Preview → development API.
 
 See **[docs/environments.md](docs/environments.md)** for:
 
-- Click-by-click Railway + Vercel setup  
-- Copying production `workshop.db` (native jobs included) onto development  
+- Confirming the existing development service (do **not** create a second one)  
+- Copying production `workshop.db` (native jobs included) onto the **development** volume  
 - Optional MechanicDesk Excel seed on the development volume only  
 
 **Preference:** change development first; promote to production only when happy.
