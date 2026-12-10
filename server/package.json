@@ -11,6 +11,8 @@
     "init-db": "node db/init.js",
     "import:mechanicdesk": "node src/scripts/importMechanicDesk.js",
     "import:mechanicdesk:jobs": "node src/scripts/importMechanicDeskJobsInvoices.js",
+    "seed:mechanicdesk:dev": "node src/scripts/seedMechanicDeskDev.js",
+    "db:clone": "node src/scripts/cloneWorkshopDb.js",
     "reload-db": "node src/scripts/callReloadDb.js"
   },
   "dependencies": {
