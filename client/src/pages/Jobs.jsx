@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
+import CustomerSearchInput from '../components/CustomerSearchInput';
+import VehicleSearchInput from '../components/VehicleSearchInput';
 import { REPEAT_REASONS } from '../utils/repeatReasons';
 import { useAdmin } from '../auth/AdminContext';
 import { FUEL_LEVEL_OPTIONS } from '../utils/jobMileageFuel';
@@ -71,15 +73,13 @@ export default function Jobs() {
   const [list, setList] = useState([]);
   const [completedJobs, setCompletedJobs] = useState([]);
   const [cancelledJobs, setCancelledJobs] = useState([]);
-  const [vehicles, setVehicles] = useState([]);
-  const [customers, setCustomers] = useState([]);
+  const [pickedCustomer, setPickedCustomer] = useState(null);
+  const [pickedVehicle, setPickedVehicle] = useState(null);
   const [status, setStatus] = useState('');
   const [q, setQ] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [modal, setModal] = useState(null);
-  const [customerOpen, setCustomerOpen] = useState(false);
-  const [vehicleOpen, setVehicleOpen] = useState(false);
   const [relatedJobOpen, setRelatedJobOpen] = useState(false);
   const [relatedJobOptions, setRelatedJobOptions] = useState([]);
   const [showCompletedJobs, setShowCompletedJobs] = useState(false);
@@ -157,17 +157,6 @@ export default function Jobs() {
   }, [status, q]);
 
   useEffect(() => {
-    if (modal !== 'create' || isMechanic) return;
-    // Explicit high limit for create-modal pickers only (not the board list).
-    if (!customers.length) {
-      api.customers.list({ limit: 1000 }).then(setCustomers).catch(console.error);
-    }
-    if (!vehicles.length) {
-      api.vehicles.list({ limit: 1000 }).then(setVehicles).catch(console.error);
-    }
-  }, [modal, isMechanic, customers.length, vehicles.length]);
-
-  useEffect(() => {
     if (!showCompletedJobs || status || q) return;
     setLoadingCompleted(true);
     api.jobs
@@ -205,6 +194,8 @@ export default function Jobs() {
   }, [modal, form.is_repeat_job, form.related_job_search]);
 
   const openCreate = () => {
+    setPickedCustomer(null);
+    setPickedVehicle(null);
     setForm({
       customerId: '',
       vehicleId: '',
@@ -236,27 +227,6 @@ export default function Jobs() {
   const addTask = () => setForm((f) => ({ ...f, tasks: [...f.tasks, ''] }));
   const updateTask = (i, value) => setForm((f) => ({ ...f, tasks: f.tasks.map((t, j) => (j === i ? value : t)) }));
   const removeTask = (i) => setForm((f) => ({ ...f, tasks: f.tasks.filter((_, j) => j !== i) }));
-
-  const customerSearchLower = (form.customerSearch || '').toLowerCase().trim();
-  const filteredCustomers = customerSearchLower
-    ? customers.filter(
-        (c) =>
-          (c.name || '').toLowerCase().includes(customerSearchLower) ||
-          (c.email || '').toLowerCase().includes(customerSearchLower) ||
-          (c.phone || '').toLowerCase().includes(customerSearchLower)
-      )
-    : customers;
-
-  const vehicleSearchLower = (form.vehicleSearch || '').toLowerCase().trim();
-  const filteredVehicles = vehicleSearchLower
-    ? vehicles.filter(
-        (v) =>
-          (v.registration || '').toLowerCase().includes(vehicleSearchLower) ||
-          (v.make || '').toLowerCase().includes(vehicleSearchLower) ||
-          (v.model || '').toLowerCase().includes(vehicleSearchLower) ||
-          (v.customer_name || '').toLowerCase().includes(vehicleSearchLower)
-      )
-    : vehicles;
 
   const isNewCustomer = form.customerId === ADD_NEW;
   const isNewVehicle = form.vehicleId === ADD_NEW;
@@ -332,34 +302,10 @@ export default function Jobs() {
       });
       setModal(null);
       load();
-      if (!form.is_repeat_job) {
-        setVehicles((prev) => (isNewVehicle ? [...prev, { id: vehicleId, ...form.newVehicle }] : prev));
-        setCustomers((prev) => (isNewCustomer ? [...prev, { id: customerId, ...form.newCustomer }] : prev));
-      }
     } catch (err) {
       alert(err.message);
     }
   };
-
-  const selectedCustomerName =
-    form.customerId && form.customerId !== ADD_NEW
-      ? customers.find((c) => String(c.id) === String(form.customerId))?.name ?? ''
-      : form.customerId === ADD_NEW
-        ? '➕ New customer'
-        : '';
-
-  const selectedVehicleLabel =
-    form.vehicleId && form.vehicleId !== ADD_NEW
-      ? (() => {
-          const v = vehicles.find((v) => String(v.id) === String(form.vehicleId));
-          return v ? [v.registration, v.make, v.model].filter(Boolean).join(' ') || `Vehicle #${v.id}` : '';
-        })()
-      : form.vehicleId === ADD_NEW
-        ? '➕ New vehicle'
-        : '';
-
-  const customerInputValue = selectedCustomerName || form.customerSearch;
-  const vehicleInputValue = selectedVehicleLabel || form.vehicleSearch;
 
   const relatedJobInputValue = form.related_job_summary || form.related_job_search;
 
@@ -640,37 +586,22 @@ export default function Jobs() {
                     checked={!!form.is_repeat_job}
                     onChange={(e) => {
                       const on = e.target.checked;
-                      setForm((f) =>
-                        on
-                          ? {
-                              ...f,
-                              is_repeat_job: true,
-                              customerId: '',
-                              vehicleId: '',
-                              customerSearch: '',
-                              vehicleSearch: '',
-                              related_job_id: '',
-                              related_job_search: '',
-                              related_job_summary: '',
-                              related_job_status: '',
-                              newCustomer: { ...EMPTY_CUSTOMER },
-                              newVehicle: { ...EMPTY_VEHICLE },
-                            }
-                          : {
-                              ...f,
-                              is_repeat_job: false,
-                              related_job_id: '',
-                              related_job_search: '',
-                              related_job_summary: '',
-                              related_job_status: '',
-                              customerId: '',
-                              vehicleId: '',
-                              customerSearch: '',
-                              vehicleSearch: '',
-                              newCustomer: { ...EMPTY_CUSTOMER },
-                              newVehicle: { ...EMPTY_VEHICLE },
-                            },
-                      );
+                      setPickedCustomer(null);
+                      setPickedVehicle(null);
+                      setForm((f) => ({
+                        ...f,
+                        is_repeat_job: on,
+                        customerId: '',
+                        vehicleId: '',
+                        customerSearch: '',
+                        vehicleSearch: '',
+                        related_job_id: '',
+                        related_job_search: '',
+                        related_job_summary: '',
+                        related_job_status: '',
+                        newCustomer: { ...EMPTY_CUSTOMER },
+                        newVehicle: { ...EMPTY_VEHICLE },
+                      }));
                     }}
                     style={{ marginTop: '0.2rem' }}
                   />
@@ -824,61 +755,26 @@ export default function Jobs() {
                 <>
                   <div className="form-group" style={{ position: 'relative' }}>
                     <label>Vehicle *</label>
-                    <input
-                      type="text"
-                      placeholder="Search or select vehicle (number plate, make, model)…"
-                      value={vehicleInputValue}
-                      onChange={(e) => setForm({ ...form, vehicleSearch: e.target.value, vehicleId: '' })}
-                      onFocus={() => setVehicleOpen(true)}
-                      onBlur={() => setTimeout(() => setVehicleOpen(false), 200)}
-                      autoComplete="off"
+                    <VehicleSearchInput
+                      selectedVehicle={pickedVehicle}
+                      addNewSelected={isNewVehicle}
+                      customerId={form.customerId}
                       required={!isNewVehicle && !form.vehicleId}
+                      placeholder="Search or select vehicle (number plate, make, model)…"
+                      allowAddNew
+                      onSelect={(v) => {
+                        setPickedVehicle(v);
+                        setForm((f) => ({
+                          ...f,
+                          vehicleId: v ? String(v.id) : '',
+                          vehicleSearch: '',
+                        }));
+                      }}
+                      onAddNew={() => {
+                        setPickedVehicle(null);
+                        setForm((f) => ({ ...f, vehicleId: ADD_NEW, vehicleSearch: '' }));
+                      }}
                     />
-                    {vehicleOpen && (
-                      <ul
-                        style={{
-                          position: 'absolute',
-                          top: '100%',
-                          left: 0,
-                          right: 0,
-                          margin: 0,
-                          padding: 0,
-                          listStyle: 'none',
-                          maxHeight: '220px',
-                          overflowY: 'auto',
-                          background: 'var(--surface)',
-                          border: '1px solid var(--border)',
-                          borderTop: 'none',
-                          borderRadius: '0 0 var(--radius) var(--radius)',
-                          zIndex: 10,
-                          boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
-                        }}
-                      >
-                        {filteredVehicles.map((v) => (
-                          <li
-                            key={v.id}
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => {
-                              setForm({ ...form, vehicleId: String(v.id), vehicleSearch: '' });
-                              setVehicleOpen(false);
-                            }}
-                            style={{ padding: '0.5rem 0.75rem', cursor: 'pointer', borderBottom: '1px solid var(--border)' }}
-                          >
-                            {[v.registration, v.make, v.model].filter(Boolean).join(' ') || `Vehicle #${v.id}`}
-                          </li>
-                        ))}
-                        <li
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => {
-                            setForm({ ...form, vehicleId: ADD_NEW, vehicleSearch: '' });
-                            setVehicleOpen(false);
-                          }}
-                          style={{ padding: '0.5rem 0.75rem', cursor: 'pointer', fontWeight: 500 }}
-                        >
-                          ➕ Add new vehicle
-                        </li>
-                      </ul>
-                    )}
                     {isNewVehicle && (
                       <div style={{ borderLeft: '3px solid var(--accent)', paddingLeft: '1rem', marginTop: '0.75rem' }}>
                         <div className="form-group">
@@ -909,66 +805,25 @@ export default function Jobs() {
 
                   <div className="form-group" style={{ position: 'relative' }}>
                     <label>Customer (bill-to) *</label>
-                    <input
-                      type="text"
-                      placeholder="Search or select customer…"
-                      value={customerInputValue}
-                      onChange={(e) => setForm({ ...form, customerSearch: e.target.value, customerId: '' })}
-                      onFocus={() => setCustomerOpen(true)}
-                      onBlur={() => setTimeout(() => setCustomerOpen(false), 200)}
-                      autoComplete="off"
+                    <CustomerSearchInput
+                      selectedCustomer={pickedCustomer}
+                      addNewSelected={isNewCustomer}
                       required={!isNewCustomer && !form.customerId}
+                      placeholder="Search or select customer…"
+                      allowAddNew
+                      onSelect={(c) => {
+                        setPickedCustomer(c);
+                        setForm((f) => ({
+                          ...f,
+                          customerId: c ? String(c.id) : '',
+                          customerSearch: '',
+                        }));
+                      }}
+                      onAddNew={() => {
+                        setPickedCustomer(null);
+                        setForm((f) => ({ ...f, customerId: ADD_NEW, customerSearch: '' }));
+                      }}
                     />
-                    {customerOpen && (
-                      <ul
-                        style={{
-                          position: 'absolute',
-                          top: '100%',
-                          left: 0,
-                          right: 0,
-                          margin: 0,
-                          padding: 0,
-                          listStyle: 'none',
-                          maxHeight: '220px',
-                          overflowY: 'auto',
-                          background: 'var(--surface)',
-                          border: '1px solid var(--border)',
-                          borderTop: 'none',
-                          borderRadius: '0 0 var(--radius) var(--radius)',
-                          zIndex: 10,
-                          boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
-                        }}
-                      >
-                        {filteredCustomers.map((c) => (
-                          <li
-                            key={c.id}
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => {
-                              setForm({ ...form, customerId: String(c.id), customerSearch: '' });
-                              setCustomerOpen(false);
-                            }}
-                            style={{ padding: '0.5rem 0.75rem', cursor: 'pointer', borderBottom: '1px solid var(--border)' }}
-                          >
-                            {c.name}
-                            {(c.phone || c.email) && (
-                              <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginLeft: '0.5rem' }}>
-                                {[c.phone, c.email].filter(Boolean).join(' · ')}
-                              </span>
-                            )}
-                          </li>
-                        ))}
-                        <li
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => {
-                            setForm({ ...form, customerId: ADD_NEW, customerSearch: '' });
-                            setCustomerOpen(false);
-                          }}
-                          style={{ padding: '0.5rem 0.75rem', cursor: 'pointer', fontWeight: 500 }}
-                        >
-                          ➕ Add new customer
-                        </li>
-                      </ul>
-                    )}
                     {isNewCustomer && (
                       <div style={{ borderLeft: '3px solid var(--accent)', paddingLeft: '1rem', marginTop: '0.75rem' }}>
                         <div className="form-group">

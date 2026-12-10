@@ -6,6 +6,7 @@ import JobInvoiceLpoIprPanel from '../components/JobInvoiceLpoIprPanel';
 import JobAttachments from '../components/JobAttachments';
 import InvoiceLineVatSelect from '../components/InvoiceLineVatSelect';
 import StockItemSearchInput from '../components/StockItemSearchInput';
+import CustomerSearchInput from '../components/CustomerSearchInput';
 import { useAdmin } from '../auth/AdminContext';
 import { formatStockItemLabel } from '../utils/stockItemLabel';
 import {
@@ -652,7 +653,7 @@ export default function JobDetail() {
   const [editDetailsForm, setEditDetailsForm] = useState({ description: '', notes: '', order_number: '' });
   const [editCvModalOpen, setEditCvModalOpen] = useState(false);
   const [editCvBusy, setEditCvBusy] = useState(false);
-  const [customersList, setCustomersList] = useState([]);
+  const [pickedJobCustomer, setPickedJobCustomer] = useState(null);
   const [vehicleForm, setVehicleForm] = useState({
     customer_id: '',
     registration: '',
@@ -1534,11 +1535,16 @@ export default function JobDetail() {
     if (!job || job.status === 'completed') return;
     setEditCvBusy(true);
     try {
-      const [customers, vehicle] = await Promise.all([
-        api.customers.list(),
-        api.vehicles.get(job.vehicle_id),
-      ]);
-      setCustomersList(customers || []);
+      const vehicle = await api.vehicles.get(job.vehicle_id);
+      setPickedJobCustomer(
+        job.customer_id != null
+          ? {
+              id: job.customer_id,
+              name: job.customer_name || '',
+              company_name: job.customer_company_name || null,
+            }
+          : null,
+      );
       setVehicleForm({
         customer_id: job.customer_id != null ? String(job.customer_id) : '',
         registration: vehicle?.registration || '',
@@ -1999,17 +2005,15 @@ export default function JobDetail() {
             <div className="body">
               <div className="form-group">
                 <label>Bill-to customer *</label>
-                <select
-                  value={vehicleForm.customer_id}
-                  onChange={(e) => setVehicleForm((s) => ({ ...s, customer_id: e.target.value }))}
-                >
-                  <option value="">— Choose customer —</option>
-                  {customersList.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.company_name ? `${c.company_name}${c.name ? ` · ${c.name}` : ''}` : c.name}
-                    </option>
-                  ))}
-                </select>
+                <CustomerSearchInput
+                  selectedCustomer={pickedJobCustomer}
+                  required
+                  placeholder="Search name, company, phone, or email…"
+                  onSelect={(c) => {
+                    setPickedJobCustomer(c);
+                    setVehicleForm((s) => ({ ...s, customer_id: c ? String(c.id) : '' }));
+                  }}
+                />
               </div>
               <div className="grid-2">
                 <div className="form-group">

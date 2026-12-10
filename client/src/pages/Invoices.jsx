@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
+import CustomerSearchInput from '../components/CustomerSearchInput';
+import VehicleSearchInput from '../components/VehicleSearchInput';
 import InvoiceLineVatSelect from '../components/InvoiceLineVatSelect';
 import StockItemSearchInput from '../components/StockItemSearchInput';
 import { defaultInvoiceLineVatFields, invoiceLineNet, parseVatPayload } from '../utils/invoiceLineVat';
@@ -10,30 +12,6 @@ import { formatStockItemLabel } from '../utils/stockItemLabel';
 const EMPTY_CUSTOMER = { name: '', company_name: '', registration_number: '', email: '', phone: '', address: '', notes: '' };
 const EMPTY_VEHICLE = { registration: '', make: '', model: '', year: '', vin: '', notes: '' };
 const ADD_NEW = '__add_new__';
-
-const dropdownListStyle = {
-  position: 'absolute',
-  top: '100%',
-  left: 0,
-  right: 0,
-  margin: 0,
-  padding: 0,
-  listStyle: 'none',
-  maxHeight: '240px',
-  overflowY: 'auto',
-  background: 'var(--surface)',
-  border: '1px solid var(--border)',
-  borderTop: 'none',
-  borderRadius: '0 0 var(--radius) var(--radius)',
-  zIndex: 10,
-  boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
-};
-const dropdownItemStyle = { padding: '0.5rem 0.75rem', cursor: 'pointer', borderBottom: '1px solid var(--border)' };
-const dropdownNoteStyle = { padding: '0.4rem 0.75rem', fontSize: '0.8rem', color: 'var(--text-muted)', borderBottom: '1px solid var(--border)' };
-
-function vehicleLabel(v) {
-  return [v.registration, v.make, v.model].filter(Boolean).join(' ') || `Vehicle #${v.id}`;
-}
 
 function emptyCreateForm() {
   return {
@@ -49,14 +27,12 @@ function emptyCreateForm() {
 
 export default function Invoices() {
   const [list, setList] = useState([]);
-  const [customers, setCustomers] = useState([]);
-  const [vehicles, setVehicles] = useState([]);
+  const [pickedCustomer, setPickedCustomer] = useState(null);
+  const [pickedVehicle, setPickedVehicle] = useState(null);
   const [type, setType] = useState('');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState(null);
-  const [customerOpen, setCustomerOpen] = useState(false);
-  const [vehicleOpen, setVehicleOpen] = useState(false);
   const [form, setForm] = useState(emptyCreateForm);
 
   const load = () =>
@@ -72,67 +48,16 @@ export default function Invoices() {
     return () => clearTimeout(t);
   }, [type, search]);
 
-  useEffect(() => {
-    if (modal !== 'create') return;
-    if (!customers.length) {
-      api.customers.list({ limit: 1000 }).then(setCustomers).catch(console.error);
-    }
-    if (!vehicles.length) {
-      api.vehicles.list({ limit: 1000 }).then(setVehicles).catch(console.error);
-    }
-  }, [modal, customers.length, vehicles.length]);
-
   const openCreate = () => {
+    setPickedCustomer(null);
+    setPickedVehicle(null);
     setForm(emptyCreateForm());
     setModal('create');
   };
 
   const isNewCustomer = form.customer_id === ADD_NEW;
   const isNewVehicle = form.vehicle_id === ADD_NEW;
-
-  const customerSearchLower = (form.customerSearch || '').toLowerCase().trim();
-  const filteredCustomers = customerSearchLower
-    ? customers.filter(
-        (c) =>
-          (c.name || '').toLowerCase().includes(customerSearchLower) ||
-          (c.company_name || '').toLowerCase().includes(customerSearchLower) ||
-          (c.email || '').toLowerCase().includes(customerSearchLower) ||
-          (c.phone || '').toLowerCase().includes(customerSearchLower),
-      )
-    : customers;
-
-  const vehicleSearchRaw = (form.vehicleSearch || '').toLowerCase().trim();
-  const vehicleSearchCompact = vehicleSearchRaw.replace(/\s+/g, '');
   const hasExistingCustomer = Boolean(form.customer_id) && !isNewCustomer;
-  const customerVehicles = hasExistingCustomer
-    ? vehicles.filter((v) => String(v.customer_id) === String(form.customer_id))
-    : [];
-  const searchedVehicles = vehicleSearchRaw
-    ? vehicles.filter(
-        (v) =>
-          (v.registration || '').toLowerCase().replace(/\s+/g, '').includes(vehicleSearchCompact) ||
-          (v.make || '').toLowerCase().includes(vehicleSearchRaw) ||
-          (v.model || '').toLowerCase().includes(vehicleSearchRaw) ||
-          (v.customer_name || '').toLowerCase().includes(vehicleSearchRaw),
-      )
-    : [];
-  const vehicleOptions = vehicleSearchRaw ? searchedVehicles : hasExistingCustomer ? customerVehicles : vehicles;
-
-  const selectedCustomerName =
-    form.customer_id && !isNewCustomer
-      ? customers.find((c) => String(c.id) === String(form.customer_id))?.name ?? ''
-      : isNewCustomer
-        ? '➕ New customer'
-        : '';
-  const selectedVehicleLabel =
-    form.vehicle_id && !isNewVehicle
-      ? (() => {
-          const v = vehicles.find((x) => String(x.id) === String(form.vehicle_id));
-          return v ? vehicleLabel(v) : '';
-        })()
-      : isNewVehicle
-        ? '➕ New vehicle'
-        : '';
   const addLine = () =>
     setForm((f) => ({
       ...f,
@@ -209,7 +134,6 @@ export default function Invoices() {
       if (isNewCustomer) {
         const created = await api.customers.create(form.newCustomer);
         customerId = created.id;
-        setCustomers((prev) => [...prev, created]);
         setForm((f) => ({ ...f, customer_id: String(created.id), newCustomer: { ...EMPTY_CUSTOMER } }));
       }
       let vehicleId = isNewVehicle ? null : form.vehicle_id ? Number(form.vehicle_id) : null;
@@ -220,7 +144,6 @@ export default function Invoices() {
           customer_id: customerId,
         });
         vehicleId = created.id;
-        setVehicles((prev) => [created, ...prev]);
         setForm((f) => ({ ...f, vehicle_id: String(created.id), newVehicle: { ...EMPTY_VEHICLE } }));
       }
       await api.invoices.create({
@@ -338,47 +261,24 @@ export default function Invoices() {
             <form className="body" onSubmit={submit}>
               <div className="form-group" style={{ position: 'relative' }}>
                 <label>Customer *</label>
-                <input
-                  type="text"
+                <CustomerSearchInput
+                  selectedCustomer={pickedCustomer}
+                  addNewSelected={isNewCustomer}
                   placeholder="Search or select customer…"
-                  value={selectedCustomerName || form.customerSearch}
-                  onChange={(e) => setForm({ ...form, customerSearch: e.target.value, customer_id: '' })}
-                  onFocus={() => setCustomerOpen(true)}
-                  onBlur={() => setTimeout(() => setCustomerOpen(false), 200)}
-                  autoComplete="off"
+                  allowAddNew
+                  onSelect={(c) => {
+                    setPickedCustomer(c);
+                    setForm((f) => ({
+                      ...f,
+                      customer_id: c ? String(c.id) : '',
+                      customerSearch: '',
+                    }));
+                  }}
+                  onAddNew={() => {
+                    setPickedCustomer(null);
+                    setForm((f) => ({ ...f, customer_id: ADD_NEW, customerSearch: '' }));
+                  }}
                 />
-                {customerOpen && (
-                  <ul style={dropdownListStyle}>
-                    {filteredCustomers.map((c) => (
-                      <li
-                        key={c.id}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          setForm({ ...form, customer_id: String(c.id), customerSearch: '' });
-                          setCustomerOpen(false);
-                        }}
-                        style={dropdownItemStyle}
-                      >
-                        {c.name}
-                        {(c.phone || c.email) && (
-                          <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginLeft: '0.5rem' }}>
-                            {[c.phone, c.email].filter(Boolean).join(' · ')}
-                          </span>
-                        )}
-                      </li>
-                    ))}
-                    <li
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => {
-                        setForm({ ...form, customer_id: ADD_NEW, customerSearch: '' });
-                        setCustomerOpen(false);
-                      }}
-                      style={{ ...dropdownItemStyle, fontWeight: 500, borderBottom: 'none' }}
-                    >
-                      ➕ Add new customer
-                    </li>
-                  </ul>
-                )}
                 {isNewCustomer && (
                   <div style={{ borderLeft: '3px solid var(--accent)', paddingLeft: '1rem', marginTop: '0.75rem' }}>
                     <div className="form-group">
@@ -424,80 +324,37 @@ export default function Invoices() {
               </div>
               <div className="form-group" style={{ position: 'relative' }}>
                 <label>Vehicle (optional)</label>
-                <input
-                  type="text"
+                <VehicleSearchInput
+                  selectedVehicle={pickedVehicle}
+                  addNewSelected={isNewVehicle}
+                  customerId={form.customer_id}
+                  allowAddNew
+                  allowNone
                   placeholder={
                     hasExistingCustomer
                       ? "Customer's vehicles — type to search all vehicles (plate, make, model, owner)…"
                       : 'Search all vehicles (plate, make, model, owner)…'
                   }
-                  value={selectedVehicleLabel || form.vehicleSearch}
-                  onChange={(e) => setForm({ ...form, vehicleSearch: e.target.value, vehicle_id: '' })}
-                  onFocus={() => setVehicleOpen(true)}
-                  onBlur={() => setTimeout(() => setVehicleOpen(false), 200)}
-                  autoComplete="off"
+                  onSelect={(v) => {
+                    setPickedVehicle(v);
+                    setForm((f) => ({
+                      ...f,
+                      vehicle_id: v ? String(v.id) : '',
+                      vehicleSearch: '',
+                    }));
+                  }}
+                  onAddNew={(typed) => {
+                    setPickedVehicle(null);
+                    setForm((f) => ({
+                      ...f,
+                      vehicle_id: ADD_NEW,
+                      vehicleSearch: '',
+                      newVehicle: f.newVehicle.registration
+                        ? f.newVehicle
+                        : { ...f.newVehicle, registration: String(typed || '').trim().toUpperCase() },
+                    }));
+                  }}
                 />
-                {vehicleOpen && (
-                  <ul style={dropdownListStyle}>
-                    {!vehicleSearchRaw && hasExistingCustomer && (
-                      <li style={dropdownNoteStyle}>
-                        {customerVehicles.length
-                          ? "This customer's vehicles — type to search all registered vehicles"
-                          : 'No vehicles on file for this customer — type to search all registered vehicles'}
-                      </li>
-                    )}
-                    {vehicleSearchRaw && !searchedVehicles.length && (
-                      <li style={dropdownNoteStyle}>No registered vehicles match “{form.vehicleSearch.trim()}”</li>
-                    )}
-                    {!vehicleSearchRaw && (
-                      <li
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          setForm({ ...form, vehicle_id: '', vehicleSearch: '' });
-                          setVehicleOpen(false);
-                        }}
-                        style={{ ...dropdownItemStyle, color: 'var(--text-muted)' }}
-                      >
-                        None
-                      </li>
-                    )}
-                    {vehicleOptions.map((v) => (
-                      <li
-                        key={v.id}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          setForm({ ...form, vehicle_id: String(v.id), vehicleSearch: '' });
-                          setVehicleOpen(false);
-                        }}
-                        style={dropdownItemStyle}
-                      >
-                        {vehicleLabel(v)}
-                        {v.customer_name && String(v.customer_id) !== String(form.customer_id) && (
-                          <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginLeft: '0.5rem' }}>
-                            {v.customer_name}
-                          </span>
-                        )}
-                      </li>
-                    ))}
-                    <li
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => {
-                        setForm((f) => ({
-                          ...f,
-                          vehicle_id: ADD_NEW,
-                          vehicleSearch: '',
-                          newVehicle: f.newVehicle.registration
-                            ? f.newVehicle
-                            : { ...f.newVehicle, registration: (f.vehicleSearch || '').trim().toUpperCase() },
-                        }));
-                        setVehicleOpen(false);
-                      }}
-                      style={{ ...dropdownItemStyle, fontWeight: 500, borderBottom: 'none' }}
-                    >
-                      ➕ Add new vehicle
-                    </li>
-                  </ul>
-                )}
                 {isNewVehicle && (
                   <div style={{ borderLeft: '3px solid var(--accent)', paddingLeft: '1rem', marginTop: '0.75rem' }}>
                     <div className="form-group">

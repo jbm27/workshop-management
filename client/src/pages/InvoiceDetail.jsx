@@ -4,6 +4,7 @@ import { api } from '../api';
 import JobInvoiceLpoIprPanel from '../components/JobInvoiceLpoIprPanel';
 import InvoiceLineVatSelect from '../components/InvoiceLineVatSelect';
 import StockItemSearchInput from '../components/StockItemSearchInput';
+import CustomerSearchInput from '../components/CustomerSearchInput';
 import { useAdmin } from '../auth/AdminContext';
 import { formatStockItemLabel } from '../utils/stockItemLabel';
 import { invoiceLineNet, invoiceLineVat, invoiceVatLabel, computeInvoiceTotalsFromLines, vatFromFormData, vatFromElementIds, vatModeFromLine } from '../utils/invoiceLineVat';
@@ -63,7 +64,7 @@ export default function InvoiceDetail() {
   const [quoteEditStock, setQuoteEditStock] = useState({ query: '', stockItemId: null });
   const [copyQuoteOpen, setCopyQuoteOpen] = useState(false);
   const [copyQuoteBusy, setCopyQuoteBusy] = useState(false);
-  const [copyCustomers, setCopyCustomers] = useState([]);
+  const [copyCustomer, setCopyCustomer] = useState(null);
   const [copyCustomerId, setCopyCustomerId] = useState('');
   const [copyVehicleId, setCopyVehicleId] = useState('');
   const [copyVehicles, setCopyVehicles] = useState([]);
@@ -295,10 +296,19 @@ export default function InvoiceDetail() {
   };
 
   const openCopyToQuote = () => {
-    setCopyCustomerId(inv?.customer_id ? String(inv.customer_id) : '');
+    const cid = inv?.customer_id ? String(inv.customer_id) : '';
+    setCopyCustomerId(cid);
+    setCopyCustomer(
+      cid
+        ? {
+            id: inv.customer_id,
+            name: inv.customer_name || '',
+            company_name: inv.customer_company_name || null,
+          }
+        : null,
+    );
     setCopyVehicleId(inv?.vehicle_id ? String(inv.vehicle_id) : '');
     setCopyQuoteOpen(true);
-    api.customers.list().then(setCopyCustomers).catch(() => setCopyCustomers([]));
   };
 
   useEffect(() => {
@@ -1060,21 +1070,16 @@ export default function InvoiceDetail() {
               </p>
               <div className="form-group">
                 <label>Customer *</label>
-                <select
-                  value={copyCustomerId}
-                  onChange={(e) => {
-                    setCopyCustomerId(e.target.value);
+                <CustomerSearchInput
+                  selectedCustomer={copyCustomer}
+                  required
+                  placeholder="Search name, company, phone, or email…"
+                  onSelect={(c) => {
+                    setCopyCustomer(c);
+                    setCopyCustomerId(c ? String(c.id) : '');
                     setCopyVehicleId('');
                   }}
-                  required
-                >
-                  <option value="">— Select customer —</option>
-                  {copyCustomers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.company_name ? `${c.company_name}${c.name ? ` · ${c.name}` : ''}` : c.name}
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
               <div className="form-group">
                 <label>Vehicle (optional)</label>
