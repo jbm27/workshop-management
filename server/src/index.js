@@ -39,6 +39,8 @@ function healthPayload() {
     service: 'workshop-api',
     ready: dbReady,
     db: dbPath,
+    /** Set APP_ENV=development on the Railway development service so /api/health shows which site this is. */
+    appEnv: process.env.APP_ENV || process.env.NODE_ENV || 'unknown',
   };
 }
 

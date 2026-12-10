@@ -1,5 +1,9 @@
 # Railway: set this service’s Root Directory to `server` in the project settings,
 # or deploy from the server folder as the repo root.
+#
+# Production and development are TWO services, each with its OWN volume mounted at /data.
+# See docs/environments.md — never attach the production volume to the development service.
+# Set APP_ENV=development and DB_PATH=/data/workshop.db on the development service.
 [build]
 builder = "nixpacks"
 

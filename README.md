@@ -18,6 +18,19 @@ A workshop and garage management application inspired by MechanicDesk, tailored 
 - **Backend:** Node.js, Express
 - **Database:** SQLite via **sql.js** (no native build – runs on Windows without Visual Studio)
 
+## Environments (production vs development)
+
+Hosted **production** is Vercel + one Railway API with `/data/workshop.db`.  
+There must be a **separate** Railway development service and volume so experiments never hit live data.
+
+See **[docs/environments.md](docs/environments.md)** for:
+
+- Click-by-click Railway + Vercel setup  
+- Copying production `workshop.db` (native jobs included) onto development  
+- Optional MechanicDesk Excel seed on the development volume only  
+
+**Preference:** change development first; promote to production only when happy.
+
 ## Quick start
 
 ### Prerequisites
