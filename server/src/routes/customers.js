@@ -13,6 +13,8 @@ customersRouter.get('/', (req, res) => {
   let sql;
   let params = [];
   if (q) {
+    // Picker UIs (new job / invoice) must pass q — a no-q list is A–Z capped and
+    // drops names like "THE CHEQUERED FLAG LTD (CFL)" that sort after the page limit.
     sql = `
       SELECT ${listCols} FROM customers
       WHERE name LIKE ? OR email LIKE ? OR phone LIKE ? OR IFNULL(company_name, '') LIKE ? OR IFNULL(registration_number, '') LIKE ?
