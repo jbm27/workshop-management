@@ -920,8 +920,10 @@ tr.lp-row:hover > td { background: #fafaf8; }
   .cf-portal .cf-compact .card:not(.cf-collapse) { padding: 0.9rem 1rem; }
 }
 .cf-portal .cf-compact .card.cf-collapse { padding: 0; }
+.cf-portal .cf-line-unit-sm { display: none; font-size: 0.82rem; color: #666; margin-top: 0.15rem; }
 @media (max-width: 640px) {
   .cf-portal .cf-col-unit { display: none; }
+  .cf-portal .cf-line-unit-sm { display: block; }
   .cf-portal .lp-steps, .cf-portal .lp-parts { width: calc(100vw - 6rem); }
   .cf-portal .lp-parts li { flex-wrap: wrap; gap: 0.2rem 0.75rem; }
   .cf-portal .lp-parts .lp-part-name { flex-basis: 100%; }
@@ -1370,9 +1372,11 @@ tr.lp-row:hover > td { background: #fafaf8; }
 .cf-portal .wc-row:last-child { border-bottom: 0; }
 .cf-portal .wc-n { font-weight: 600; }
 .cf-portal .wc-s { font-size: 0.82rem; color: #666; }
+.cf-portal .wc-qty { margin-top: 0.12rem; }
 .cf-portal .wc-p { font-weight: 700; text-align: right; white-space: nowrap; }
 .cf-portal .wc-btns { grid-column: 1 / -1; display: flex; gap: 0.5rem; flex-wrap: wrap; }
 .cf-portal .wc-row.dec .wc-n { text-decoration: line-through; color: #9a9a9a; }
+.cf-portal .wc-row.dec .wc-qty { color: #9a9a9a; }
 .cf-portal .wc-row.dec .wc-p { color: #9a9a9a; }
 .cf-portal .wc-pill { display: inline-block; margin-top: 0.2rem; font-size: 0.72rem; font-weight: 700; padding: 0.1rem 0.5rem; border-radius: 999px; white-space: nowrap; }
 .cf-portal .wc-pill.f { background: #dcfce7; color: #166534; }

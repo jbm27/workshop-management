@@ -555,6 +555,7 @@ function WorkAndCosts({ job, token, allowApprove, onToggleApprove, onApproveAll,
     <div key={`${it.invoice_id || 'q'}-${it.id}`} className={`wc-row${extra?.declined ? ' dec' : ''}`}>
       <div>
         <div className="wc-n">{isLabourLine(it) ? 'Labour' : it.description}</div>
+        <div className="wc-s wc-qty">{portalLineQtyPriceLabel(it)}</div>
         {it.subtext && !isLabourLine(it) ? <div className="wc-s">{it.subtext}</div> : null}
         {extra?.sub ? <div className="wc-s">{extra.sub}</div> : null}
         {extra?.pill}
@@ -939,6 +940,19 @@ function kes(n) {
   const v = Number(n);
   if (!Number.isFinite(v)) return 'KES 0';
   return `KES ${v.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+}
+
+function formatPortalQty(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return '0';
+  return v.toLocaleString(undefined, { maximumFractionDigits: 3 });
+}
+
+/** "Qty 2 · KES 1,500 each" — quantity and unit price on a portal quote/invoice line. */
+function portalLineQtyPriceLabel(item) {
+  const qty = Number(item?.quantity) || 0;
+  const price = Number(item?.unit_price) || 0;
+  return `Qty ${formatPortalQty(qty)} · ${kes(price)} each`;
 }
 
 function isTaskCompleted(t) {
@@ -1773,6 +1787,7 @@ function PortalLineItemsTable({ items, showPartProgress = false }) {
                   )}
                   <td>
                     {item.description}
+                    <div className="cf-line-unit-sm">{portalLineQtyPriceLabel(item)}</div>
                     <InvoiceLineSubtextView subtext={item.subtext} />
                     <InvoiceLineDiscountView discountPercent={item.discount_percent} />
                   </td>
@@ -1977,6 +1992,7 @@ function QuoteSection({ quote, allowApprove, onToggleApprove, onApproveAllQuote,
                   </td>
                   <td>
                     {item.description}
+                    <div className="cf-line-unit-sm">{portalLineQtyPriceLabel(item)}</div>
                     <InvoiceLineSubtextView subtext={item.subtext} />
                   </td>
                   <td style={{ textAlign: 'right' }}>{qty}</td>
