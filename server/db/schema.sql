@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS admin_users (
 
   -- Management / view permissions
   can_manage_team_members INTEGER NOT NULL DEFAULT 0,
+  can_view_statistics_reports INTEGER NOT NULL DEFAULT 1,
   can_view_lpo_ipr INTEGER NOT NULL DEFAULT 1,
   can_view_stores INTEGER NOT NULL DEFAULT 1,
   can_log_test_drives INTEGER NOT NULL DEFAULT 1,
