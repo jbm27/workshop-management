@@ -5,33 +5,43 @@ _Note for Homer and James, 14 Dec 2026. Built on the `development` branch here a
 ## What it does
 
 1. **A hire car in the workshop can't be rented.**
-   - As soon as a hire car has a job card in the workshop app, the hire site treats it as booked on every date:
+   - As soon as a hire car has an open job card in the workshop app, the hire site treats it as booked on every date:
      - the website won't offer it;
-     - the desk can't put it on a booking;
+     - the desk won't put it on a booking;
      - website bookings and edits skip it when choosing a free car.
-   - It becomes available again only when the job card is **Completed** (or **Cancelled**). **Vehicle released** is not enough. That's Homer's choice.
-2. **Mileage updates itself.**
+   - It becomes available again as soon as the job card is **Vehicle released** (or Completed or Cancelled). The invoice doesn't need to be paid first. That's Homer's choice.
+2. **Owner override on the desk.** Homer, James and Joyce (and nobody else) can still put an in-workshop car on a booking.
+   - Where: **Change vehicle** on the booking.
+   - How: tick "Use it anyway (I've checked it's ready)" and type a reason.
+   - What's recorded: the reason is added to the booking's staff note, e.g. "KCH 310S allocated by homer.johnstone on 2026-12-14; still in the workshop, used anyway: Brakes done, workshop to release later."
+   - Elsewhere: **Add booking** has no override. It refuses an in-workshop plate with a clear message; add the booking with another car, then use Change vehicle.
+   - The server enforces the same rule, so other staff can't get round it.
+3. **Mileage updates itself.**
    - The hire site's odometer for each car is raised to the workshop's highest reading: test drives, check-in or check-out.
    - It only ever goes up, and readings over 2,000,000 km are ignored as typos.
    - The desk shows where the reading came from, e.g. "235,642 km · from the workshop (test drive, Mon 14 Dec)".
 
+## Which cars count as hire cars
+
+- **The hire site's list is the master list.** The hire site sends the workshop its own number plates and asks about exactly those cars.
+- **Plate matching:** spaces, dashes and capital letters don't matter.
+- **Ownership doesn't matter.** A car is matched whichever customer it is filed under in the workshop app. In testing, KDY 573M was under a different customer and was still picked up.
+- **New cars:** a hire car that isn't in the workshop app yet needs nothing doing. It is linked automatically the first time it shows up on a job card.
+- **Plates must still match.** The test data has **KCD 985R** in the workshop while the hire site has **KCC 985R**, which is probably a typo on one side. Worth checking.
+
 ## How it works
 
-- **Workshop app (this repo):** new read-only endpoint `GET /api/fleet/status`.
-  - It uses the same key and fleet customers as the existing `/api/fleet/maintenance` (`HIRE_FLEET_API_KEY`, `HIRE_FLEET_CUSTOMER_IDS`).
-  - For each hire car it returns the open job cards and the best odometer reading.
+- **Workshop app (this repo):** new read-only endpoint `GET /api/fleet/status?plates=…`.
+  - It uses the same key as the existing `/api/fleet/maintenance` (`HIRE_FLEET_API_KEY`).
+  - For each plate it returns the open job cards (not yet released) and the best odometer reading.
+  - Called without `plates`, it falls back to the cars under `HIRE_FLEET_CUSTOMER_IDS`.
   - Code: `server/src/routes/fleet.js`. Tests: `server/src/fleetStatus.test.js`.
 - **Hire site (`chequered-flag-site`):**
   - **Sync:** checks that endpoint at most every 2 minutes and stores the result in a new `workshop_status` table. Code: `src/lib/workshopStatus.ts`, plus the sync in `src/lib/db.ts`.
+  - **Who can override:** `src/lib/access.ts` (`WORKSHOP_OVERRIDE_USERS`: homer.johnstone, james.boyd.moss, joyce.wanjiru).
   - **If the workshop can't be reached:** the last known status is kept, so a car in the workshop doesn't suddenly become rentable.
   - **Desk:** the car shows an **In workshop** badge with the job number. If a hire was already booked on it, the desk shows "Booked while in workshop: change the car".
   - **"Back from hire" check:** the automatic odometer update does not change the record's "last updated" time. That time is how the desk knows a car was checked after a hire.
-
-## Which cars count as hire cars
-
-- **Ownership:** hire cars are the vehicles under the customer **THE CHEQUERED FLAG LTD (CFL)** in the workshop app, plus any car whose job card is billed to it. Its customer ID is 1 in the copy of the database used for testing.
-- **Production setting:** `HIRE_FLEET_CUSTOMER_IDS` on Railway production must be that customer's ID. It probably already is, because the existing workshop history on the hire desk uses it.
-- **Plate matching:** number plates must match between the two systems. Spaces, dashes and capital letters don't matter.
 
 ## To switch it on (James)
 
@@ -39,19 +49,10 @@ _Note for Homer and James, 14 Dec 2026. Built on the `development` branch here a
 2. **Hire site:** review and merge `homer/workshop-link`. It is built on top of PR #40 (`homer/updates-2026-12-10`), so merge #40 first.
 3. **Hire site settings on Vercel:**
    - **Production:** nothing new. It uses the production workshop server, and `HIRE_FLEET_API_KEY` is already set.
-   - **Preview (optional, for testing first):** set `WORKSHOP_API_URL=https://workshop-management-development-d23a223a.up.railway.app`. Also make sure the development workshop server has the same `HIRE_FLEET_API_KEY` and `HIRE_FLEET_CUSTOMER_IDS`.
+   - **Preview (optional, for testing first):** set `WORKSHOP_API_URL=https://workshop-management-development-d23a223a.up.railway.app`, and make sure the development workshop server has the same `HIRE_FLEET_API_KEY` and some value for `HIRE_FLEET_CUSTOMER_IDS`. The endpoint won't answer without one, even though the plates now decide which cars count.
 4. The hire site creates the new `workshop_status` table by itself on first start.
 
 ## Things to talk about
 
-- **Completing a job needs a paid invoice.** The workshop app won't mark a job Completed until its invoice is created and fully paid. Hire-car jobs are billed to The Chequered Flag itself, so if those invoices aren't settled straight away, the car stays off hire after it's fixed. Options:
-  - settle internal invoices on the day;
-  - let jobs billed to The Chequered Flag be completed without payment;
-  - free the car on **Vehicle released** instead.
-- **No override on the desk.** Staff can't book a car that's in the workshop, even if they know it's ready. The fix is to complete the job card. We could add an override button if that's too strict.
-- **Hire cars not found in the workshop.** In the copy of the workshop data used for testing, 7 of the 31 hire cars were not found under The Chequered Flag:
-  - **KCC 985R** (the workshop has a **KCD 985R**: maybe a typo);
-  - **KDY 573M**, **KBP 406F**, **KCB 749H**, **KCC 833T**, **KBW 554A**, **KCE 132P**.
-
-  These won't be blocked or get mileage updates until they're under The Chequered Flag with the same plate. Production may already differ, so check there.
+- **Staff logins for the override.** The override works by desk username, so Joyce and James need desk logins named `joyce.wanjiru` and `james.boyd.moss`, the same names already used for the calendar link.
 - **Repository access.** Claude was given write access to `chequered-flag-site` for this work, on branch `homer/workshop-link`. No PR has been opened yet.

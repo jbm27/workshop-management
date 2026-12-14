@@ -136,8 +136,9 @@ fleetRouter.get('/maintenance', requireFleetAccess, (req, res) => {
   });
 });
 
-/** Job statuses that free a hire car again. Anything else (in progress, vehicle released…) keeps it off hire. */
-const FREE_STATUSES = ['completed', 'cancelled'];
+/** Job statuses that free a hire car again (Homer, 14 Dec 2026: free once the vehicle is released, paid or not). */
+const FREE_STATUSES = ['vehicle_released', 'completed', 'cancelled'];
+const MAX_PLATES = 200;
 /** Readings above this are typos, not odometers. */
 const MAX_KM = 2000000;
 
@@ -161,15 +162,27 @@ function odometerReadings(vehicleIds) {
 }
 
 /**
- * Status of every hire-fleet car for the hire site (read-only, hire-desk key):
- *  - in_workshop: the car has a job card that is not completed (or cancelled) yet, so it must not be hired;
+ * Status of hire cars for the hire site (read-only, hire-desk key):
+ *  - in_workshop: the car has a job card that is still open (not released, completed or cancelled), so it must
+ *    not be hired;
  *  - odometer: the highest reading the workshop has (test drives, check-in, check-out), with when and where from.
+ * ?plates=KCH310S,KCE254P (the hire site's own list, which is the master list): those plates, whoever the workshop
+ * has them under. Without plates: every car of the fleet customers (HIRE_FLEET_CUSTOMER_IDS).
  * One entry per number plate.
  */
 fleetRouter.get('/status', requireFleetAccess, (req, res) => {
+  const rawPlates = Array.isArray(req.query.plates) ? req.query.plates.join(',') : String(req.query.plates || '');
+  const wanted = new Set(rawPlates.split(',').map(normaliseRegistration).filter(Boolean));
+  if (wanted.size > MAX_PLATES) return res.status(400).json({ error: `At most ${MAX_PLATES} plates` });
   const { customerIds } = fleetConfig();
+  const candidates = wanted.size
+    ? db
+        .prepare('SELECT id, registration FROM vehicles WHERE registration IS NOT NULL')
+        .all()
+        .filter((v) => wanted.has(normaliseRegistration(v.registration)))
+    : fleetVehicles(customerIds);
   const byPlate = new Map();
-  for (const v of fleetVehicles(customerIds)) {
+  for (const v of candidates) {
     const plate = normaliseRegistration(v.registration);
     if (!plate) continue;
     const entry = byPlate.get(plate) || { registration: v.registration, ids: [] };
