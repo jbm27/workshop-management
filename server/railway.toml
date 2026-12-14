@@ -1,9 +1,16 @@
 # Railway: set this service’s Root Directory to `server` in the project settings,
 # or deploy from the server folder as the repo root.
+#
+# Railway project lucky-appreciation already has production + development environments.
+# Reuse environment "development" / service "workshop-management" + its own volume — do not create a duplicate.
+# See docs/environments.md. Set APP_ENV=development and DB_PATH=/data/workshop.db on development.
+# Never attach the production volume to the development environment.
 [build]
 builder = "nixpacks"
 
 [deploy]
 startCommand = "npm start"
+# No healthcheckPath — Railway UI healthchecks were blocking deploy ("Performing healthchecks").
+# Keep Healthcheck Path blank in the Railway service Settings as well.
 restartPolicyType = "ON_FAILURE"
 restartPolicyMaxRetries = 10

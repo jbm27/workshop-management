@@ -1,8 +1,10 @@
 import initSqlJs from 'sql.js';
-import { readFileSync, writeFileSync, existsSync, unlinkSync, statSync } from 'fs';
+import { readFileSync, writeFileSync, existsSync, unlinkSync, statSync, renameSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import crypto from 'crypto';
+import { syncDocumentSequences } from './sequenceNumbers.js';
+import { remapStrayJ2223271, STRAY_JOB_FROM, STRAY_JOB_TO } from './remapStrayJobNumber.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dbPath = process.env.DB_PATH || path.join(__dirname, '..', 'db', 'workshop.db');
@@ -10,10 +12,24 @@ const dbPath = process.env.DB_PATH || path.join(__dirname, '..', 'db', 'workshop
 let _db = null;
 /** sql.js module (used to open a new Database when reloading from disk) */
 let _SQL = null;
+/** mtime of dbPath after this process last loaded or saved it — used to avoid clobbering another process's write */
+let _diskMtimeMs = 0;
+/** Debounced persistence: mutations mark dirty; export+disk write runs on a short timer (or flush). */
+let _persistDirty = false;
+let _persistTimer = null;
+const PERSIST_DEBOUNCE_MS = Number(process.env.DB_PERSIST_DEBOUNCE_MS || 400);
 
 function getDb() {
   if (!_db) throw new Error('Database not initialised. Call initDb() first.');
   return _db;
+}
+
+function noteDiskMtime() {
+  try {
+    if (existsSync(dbPath)) _diskMtimeMs = statSync(dbPath).mtimeMs;
+  } catch (_) {
+    /* ignore */
+  }
 }
 
 function all(sql, params = []) {
@@ -39,10 +55,100 @@ function run(sql, params = []) {
   return { lastInsertRowid, changes: d.getRowsModified() };
 }
 
-function save() {
-  if (!_db) return;
+/**
+ * Persist in-memory sql.js DB to DB_PATH (atomic write).
+ * If another process updated the file since we last loaded/saved (e.g. a Shell import),
+ * reload that file instead of overwriting it with stale memory — unless force=true.
+ */
+function save(options = {}) {
+  const force = Boolean(options.force);
+  if (!_db) return { bytes: 0, skippedClobber: false };
+  try {
+    if (!force && existsSync(dbPath) && _diskMtimeMs) {
+      const st = statSync(dbPath);
+      if (st.mtimeMs > _diskMtimeMs + 50) {
+        console.warn(
+          `[workshop-db] Disk DB was updated by another process (${dbPath}). Reloading instead of overwriting with stale memory.`,
+        );
+        if (!_SQL) throw new Error('Cannot reload DB: sql.js module missing');
+        const buf = readFileSync(dbPath);
+        try {
+          _db.close();
+        } catch (_) {}
+        _db = new _SQL.Database(buf);
+        migrate(_db);
+        noteDiskMtime();
+        _persistDirty = false;
+        return { bytes: st.size, skippedClobber: true };
+      }
+    }
+  } catch (e) {
+    console.warn('[workshop-db] save pre-check failed:', e?.message || e);
+  }
+
   const data = _db.export();
-  writeFileSync(dbPath, Buffer.from(data));
+  const buf = Buffer.from(data);
+  const tmp = `${dbPath}.tmp`;
+  writeFileSync(tmp, buf);
+  renameSync(tmp, dbPath);
+  noteDiskMtime();
+  _persistDirty = false;
+  return { bytes: buf.length, skippedClobber: false };
+}
+
+/** Schedule a disk flush soon — coalesces bursts of writes (login session, line edits, etc.). */
+function scheduleSave() {
+  _persistDirty = true;
+  if (_persistTimer != null) return;
+  const delay = Number.isFinite(PERSIST_DEBOUNCE_MS) && PERSIST_DEBOUNCE_MS >= 0 ? PERSIST_DEBOUNCE_MS : 400;
+  _persistTimer = setTimeout(() => {
+    _persistTimer = null;
+    if (!_persistDirty) return;
+    try {
+      save();
+    } catch (e) {
+      console.error('[workshop-db] Debounced save failed:', e?.message || e);
+    }
+  }, delay);
+  _persistTimer.unref?.();
+}
+
+/** Flush any pending debounced write immediately (shutdown / import APPLY). */
+export function flushPersist(options = {}) {
+  if (_persistTimer != null) {
+    clearTimeout(_persistTimer);
+    _persistTimer = null;
+  }
+  if (_persistDirty || options.force) {
+    return save({ force: Boolean(options.force) });
+  }
+  return { bytes: 0, skippedClobber: false, flushed: false };
+}
+
+/** Force-flush memory → DB_PATH (used by import APPLY). */
+export function persistDb() {
+  if (_persistTimer != null) {
+    clearTimeout(_persistTimer);
+    _persistTimer = null;
+  }
+  return save({ force: true });
+}
+
+/** Re-open DB_PATH from disk and return basic counts (does not replace in-memory db). */
+export function readDbFileStats(filePath = dbPath) {
+  if (!existsSync(filePath)) return { path: filePath, exists: false, bytes: 0, jobs: 0, invoices: 0 };
+  const bytes = statSync(filePath).size;
+  if (!_SQL) throw new Error('initDb() must run before readDbFileStats');
+  const probe = new _SQL.Database(readFileSync(filePath));
+  try {
+    const jobs = Number(sqlJsGet(probe, 'SELECT COUNT(*) AS c FROM jobs')?.c || 0);
+    const invoices = Number(sqlJsGet(probe, 'SELECT COUNT(*) AS c FROM invoices')?.c || 0);
+    return { path: filePath, exists: true, bytes, jobs, invoices };
+  } finally {
+    try {
+      probe.close();
+    } catch (_) {}
+  }
 }
 
 /** One row from a raw sql.js `Database` (not the `db` proxy — Statement has no `.get()`). */
@@ -56,6 +162,39 @@ function sqlJsGet(database, sql, params = []) {
   const row = stmt.getAsObject();
   stmt.free();
   return row;
+}
+
+function sqlJsAll(database, sql, params = []) {
+  const stmt = database.prepare(sql);
+  stmt.bind(params);
+  const rows = [];
+  while (stmt.step()) rows.push(stmt.getAsObject());
+  stmt.free();
+  return rows;
+}
+
+/** Must match sequences.js JOB_INVOICE_SEQUENCE_BASELINE / QUOTE_SEQUENCE_BASELINE (no import — cycle). */
+const MIGRATE_JOB_INVOICE_BASELINE = 47092;
+const MIGRATE_QUOTE_BASELINE = 2437;
+
+function syncSequencesDuringMigrate(database) {
+  const result = syncDocumentSequences({
+    all: (sql, params = []) => sqlJsAll(database, sql, params),
+    get: (sql, params = []) => sqlJsGet(database, sql, params),
+    run: (sql, params = []) => {
+      database.run(sql, params);
+    },
+    jobInvoiceBaseline: MIGRATE_JOB_INVOICE_BASELINE,
+    quoteBaseline: MIGRATE_QUOTE_BASELINE,
+  });
+  const changed = Object.entries(result).filter(([, r]) => r.action !== 'keep');
+  if (changed.length) {
+    console.log(
+      '[workshop-db] Document sequences synced:',
+      changed.map(([name, r]) => `${name} ${r.previous} → ${r.value} (${r.action})`).join('; '),
+    );
+  }
+  return result;
 }
 
 function migrate(db) {
@@ -1036,17 +1175,22 @@ function migrate(db) {
     console.error('[workshop-db] Bootstrap admin seed (migrate) failed:', e?.message || e);
   }
 
-  // One-time: continue job/invoice numbering from MechanicDesk (next = 47093).
+  // One-time floor: continue job/invoice numbering from MechanicDesk (next = 47093).
+  // Never lower a higher value already on disk (import bump / live workshop series).
   try {
     const migrated = sqlJsGet(db, "SELECT key FROM app_settings WHERE key = 'sequences_baseline_47093'");
     if (!migrated) {
-      const baseline = 47092;
-      for (const name of ['job_number', 'invoice_number', 'quote_number']) {
+      const baseline = MIGRATE_JOB_INVOICE_BASELINE;
+      for (const name of ['job_number', 'invoice_number']) {
         db.run('INSERT OR IGNORE INTO sequences (name, value) VALUES (?, ?)', [name, baseline]);
-        db.run('UPDATE sequences SET value = ? WHERE name = ?', [baseline, name]);
+        const row = sqlJsGet(db, 'SELECT value FROM sequences WHERE name = ?', [name]);
+        const current = Number(row?.value) || 0;
+        if (current < baseline) {
+          db.run('UPDATE sequences SET value = ? WHERE name = ?', [baseline, name]);
+        }
       }
       db.run("INSERT INTO app_settings (key, value_real) VALUES ('sequences_baseline_47093', 1)");
-      console.log(`[workshop-db] Sequences set — next job J${baseline + 1}, next invoice INV-${baseline + 1}`);
+      console.log(`[workshop-db] Sequences floor — next job at least J${baseline + 1}`);
     }
   } catch (e) {
     console.error('[workshop-db] sequences_baseline_47093 migration:', e?.message || e);
@@ -1056,14 +1200,60 @@ function migrate(db) {
   try {
     const quoteMigrated = sqlJsGet(db, "SELECT key FROM app_settings WHERE key = 'quote_sequence_baseline_2438'");
     if (!quoteMigrated) {
-      const quoteBaseline = 2437;
+      const quoteBaseline = MIGRATE_QUOTE_BASELINE;
       db.run('INSERT OR IGNORE INTO sequences (name, value) VALUES (?, ?)', ['quote_number', quoteBaseline]);
-      db.run('UPDATE sequences SET value = ? WHERE name = ?', [quoteBaseline, 'quote_number']);
+      const row = sqlJsGet(db, "SELECT value FROM sequences WHERE name = 'quote_number'");
+      const current = Number(row?.value) || 0;
+      if (current < quoteBaseline) {
+        db.run('UPDATE sequences SET value = ? WHERE name = ?', [quoteBaseline, 'quote_number']);
+      }
       db.run("INSERT INTO app_settings (key, value_real) VALUES ('quote_sequence_baseline_2438', 1)");
-      console.log(`[workshop-db] Quote sequence set — next quote QUO-${quoteBaseline + 1}`);
+      console.log(`[workshop-db] Quote sequence floor — next quote at least QUO-${quoteBaseline + 1}`);
     }
   } catch (e) {
     console.error('[workshop-db] quote_sequence_baseline_2438 migration:', e?.message || e);
+  }
+
+  // List / join indexes for post-import scale (jobs ~9k, invoices ~10k, invoice_items ~50k+)
+  try {
+    db.run('CREATE INDEX IF NOT EXISTS idx_invoice_items_invoice ON invoice_items(invoice_id)');
+    db.run('CREATE INDEX IF NOT EXISTS idx_jobs_customer ON jobs(customer_id)');
+    db.run('CREATE INDEX IF NOT EXISTS idx_jobs_created ON jobs(created_at DESC)');
+    db.run('CREATE INDEX IF NOT EXISTS idx_jobs_status_created ON jobs(status, created_at DESC)');
+    db.run('CREATE INDEX IF NOT EXISTS idx_jobs_related ON jobs(related_job_id)');
+    db.run('CREATE INDEX IF NOT EXISTS idx_invoices_type_created ON invoices(type, created_at DESC)');
+    db.run('CREATE INDEX IF NOT EXISTS idx_invoices_status ON invoices(status)');
+    db.run('CREATE INDEX IF NOT EXISTS idx_invoices_created ON invoices(created_at DESC)');
+    db.run('CREATE INDEX IF NOT EXISTS idx_customers_name ON customers(name)');
+    db.run('CREATE INDEX IF NOT EXISTS idx_vehicles_registration ON vehicles(registration)');
+  } catch (e) {
+    console.error('[workshop-db] list-perf indexes:', e?.message || e);
+  }
+
+  // One stray job (J2223271) — remap before sequence sync so dense MAX includes J47611.
+  try {
+    const remap = remapStrayJ2223271({
+      get: (sql, params = []) => sqlJsGet(db, sql, params),
+      run: (sql, params = []) => {
+        db.run(sql, params);
+      },
+    });
+    if (remap.action === 'remapped') {
+      console.log(
+        `[workshop-db] Remapped ${STRAY_JOB_FROM} → ${STRAY_JOB_TO} (job id ${remap.jobId}, invoice ${remap.invoice})`,
+      );
+    } else if (remap.action === 'blocked') {
+      console.warn(`[workshop-db] Remap ${STRAY_JOB_FROM} skipped: ${remap.reason}`);
+    }
+  } catch (e) {
+    console.error('[workshop-db] remap J2223271:', e?.message || e);
+  }
+
+  // Every startup: sequences = max(current, MAX dense J/INV/QUO). Clamps isolated 2.2M outliers.
+  try {
+    syncSequencesDuringMigrate(db);
+  } catch (e) {
+    console.error('[workshop-db] document sequence sync:', e?.message || e);
   }
 }
 
@@ -1109,7 +1299,7 @@ export function transactionSync(fn) {
     } catch (_) {}
     throw e;
   } finally {
-    save();
+    scheduleSave();
   }
 }
 
@@ -1157,6 +1347,7 @@ export async function initDb() {
       unlinkSync(dbPath);
     } else {
       _db = probe;
+      noteDiskMtime();
       migrate(_db);
       save();
       return _db;
@@ -1205,6 +1396,11 @@ export async function initDb() {
   } catch (e) {
     console.error('[workshop-db] Bootstrap admin seed (new db) failed:', e?.message || e);
   }
+  try {
+    syncSequencesDuringMigrate(_db);
+  } catch (e) {
+    console.error('[workshop-db] document sequence sync (new db):', e?.message || e);
+  }
   save();
   return _db;
 }
@@ -1223,13 +1419,14 @@ export async function reloadDbFromDisk() {
     } catch (_) {}
   }
   _db = new _SQL.Database(buf);
+  noteDiskMtime();
   migrate(_db);
   save();
 }
 
 export { dbPath };
 
-// Proxy that wraps the db to add save() after run
+// Proxy that wraps the db to schedule a disk flush after mutations (debounced).
 export const db = {
   prepare(sql) {
     return {
@@ -1237,7 +1434,7 @@ export const db = {
       all(...params) { return all(sql, params); },
       run(...params) {
         const out = run(sql, params);
-        save();
+        scheduleSave();
         return out;
       },
     };

@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS admin_users (
 
   -- Management / view permissions
   can_manage_team_members INTEGER NOT NULL DEFAULT 0,
+  can_view_statistics_reports INTEGER NOT NULL DEFAULT 1,
   can_view_lpo_ipr INTEGER NOT NULL DEFAULT 1,
   can_view_stores INTEGER NOT NULL DEFAULT 1,
   can_log_test_drives INTEGER NOT NULL DEFAULT 1,
@@ -460,13 +461,23 @@ CREATE TABLE IF NOT EXISTS job_parts (
 
 -- Indexes for search and joins
 CREATE INDEX IF NOT EXISTS idx_vehicles_customer ON vehicles(customer_id);
+CREATE INDEX IF NOT EXISTS idx_vehicles_registration ON vehicles(registration);
 CREATE INDEX IF NOT EXISTS idx_jobs_vehicle ON jobs(vehicle_id);
+CREATE INDEX IF NOT EXISTS idx_jobs_customer ON jobs(customer_id);
 CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);
+CREATE INDEX IF NOT EXISTS idx_jobs_created ON jobs(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_jobs_status_created ON jobs(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_jobs_related ON jobs(related_job_id);
 CREATE INDEX IF NOT EXISTS idx_job_tasks_job ON job_tasks(job_id);
 CREATE INDEX IF NOT EXISTS idx_job_test_drives_job ON job_test_drives(job_id);
 CREATE INDEX IF NOT EXISTS idx_bookings_start ON bookings(start_at);
 CREATE INDEX IF NOT EXISTS idx_invoices_job ON invoices(job_id);
 CREATE INDEX IF NOT EXISTS idx_invoices_customer ON invoices(customer_id);
+CREATE INDEX IF NOT EXISTS idx_invoices_type_created ON invoices(type, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_invoices_status ON invoices(status);
+CREATE INDEX IF NOT EXISTS idx_invoices_created ON invoices(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_invoice_items_invoice ON invoice_items(invoice_id);
+CREATE INDEX IF NOT EXISTS idx_customers_name ON customers(name);
 CREATE INDEX IF NOT EXISTS idx_job_parts_job ON job_parts(job_id);
 
 -- Team Stats: positives (praise / good work) logged for a team member, shown in the weekly report

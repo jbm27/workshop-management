@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
+import { formatCustomerLabel } from '../utils/customerLabel';
 
 /** "12 days" in the workshop, counted in calendar days from when the job was opened. */
 function daysIn(since) {
@@ -94,6 +95,9 @@ export default function PartsBoard({ onClose }) {
                         <Link to={`/jobs/${v.job_id}`} className="pb-reg" title={`${v.job_number} · ${[v.make, v.model].filter(Boolean).join(' ')}`}>
                           {v.registration || v.job_number}
                         </Link>
+                        {(v.customer_name || v.customer_company) && (
+                          <span className="pb-owner">{formatCustomerLabel({ name: v.customer_name, company_name: v.customer_company })}</span>
+                        )}
                         {(v.make || v.model) && <div className="pb-model">{[v.make, v.model].filter(Boolean).join(' ')}</div>}
                         <DaysInWorkshop since={v.created_at} />
                       </td>

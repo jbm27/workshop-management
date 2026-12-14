@@ -663,6 +663,19 @@ function kes(n) {
   return `KES ${v.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 }
 
+function formatPortalQty(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return '0';
+  return v.toLocaleString(undefined, { maximumFractionDigits: 3 });
+}
+
+/** "Qty 2 · KES 1,500 each" — quantity and unit price on a portal quote/invoice line. */
+function portalLineQtyPriceLabel(item) {
+  const qty = Number(item?.quantity) || 0;
+  const price = Number(item?.unit_price) || 0;
+  return `Qty ${formatPortalQty(qty)} · ${kes(price)} each`;
+}
+
 function isTaskCompleted(t) {
   return Number(t?.completed) === 1;
 }
@@ -1619,6 +1632,7 @@ function PortalLineItemsTable({ items, showPartProgress = false }) {
                   )}
                   <td>
                     {item.description}
+                    <div className="cf-line-unit-sm">{portalLineQtyPriceLabel(item)}</div>
                     <InvoiceLineSubtextView subtext={item.subtext} />
                     <InvoiceLineDiscountView discountPercent={item.discount_percent} />
                   </td>
@@ -1946,6 +1960,7 @@ function QuoteSection({ quote, invoice = null, allowApprove, onToggleApprove, on
                   </td>
                   <td>
                     {item.description}
+                    <div className="cf-line-unit-sm">{portalLineQtyPriceLabel(item)}</div>
                     {Number(item.price_estimated) === 1 && (
                       <span className="cf-est" title="Estimated price: may vary once our supplier confirms it">
                         {' '}(est.) estimated price

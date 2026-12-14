@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
+import CustomerSearchInput from '../components/CustomerSearchInput';
 
 export default function Vehicles() {
   const [list, setList] = useState([]);
-  const [customers, setCustomers] = useState([]);
+  const [pickedCustomer, setPickedCustomer] = useState(null);
   const [q, setQ] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -14,9 +15,9 @@ export default function Vehicles() {
   const load = () => {
     setLoadError('');
     return api.vehicles
-      .list({ q })
+      .list({ q: q || undefined, limit: 200 })
       .then((rows) => {
-        setList(rows);
+        setList(Array.isArray(rows) ? rows : []);
         setLoadError('');
       })
       .catch((err) => {
@@ -36,15 +37,17 @@ export default function Vehicles() {
     return () => clearTimeout(t);
   }, [q]);
 
-  useEffect(() => {
-    api.customers.list().then(setCustomers).catch(console.error);
-  }, []);
-
   const openCreate = () => {
+    setPickedCustomer(null);
     setForm({ customer_id: '', registration: '', make: '', model: '', year: '', vin: '', notes: '' });
     setModal('create');
   };
   const openEdit = (v) => {
+    setPickedCustomer(
+      v.customer_id
+        ? { id: v.customer_id, name: v.customer_name || '', company_name: v.customer_company_name || null }
+        : null,
+    );
     setForm({
       customer_id: v.customer_id,
       registration: v.registration || '',
@@ -134,12 +137,16 @@ export default function Vehicles() {
             <form className="body" onSubmit={submit}>
               <div className="form-group">
                 <label>Primary owner (optional)</label>
-                <select value={form.customer_id} onChange={(e) => setForm({ ...form, customer_id: e.target.value })}>
-                  <option value="">None</option>
-                  {customers.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
+                <CustomerSearchInput
+                  selectedCustomer={pickedCustomer}
+                  allowNone
+                  noneLabel="None"
+                  placeholder="Search owner by name, company, phone, or email…"
+                  onSelect={(c) => {
+                    setPickedCustomer(c);
+                    setForm((f) => ({ ...f, customer_id: c ? c.id : '' }));
+                  }}
+                />
               </div>
               <div className="form-group">
                 <label>Registration</label>

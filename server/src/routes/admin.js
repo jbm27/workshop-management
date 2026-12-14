@@ -1,6 +1,7 @@
 import { Router } from 'express';
+import { createReadStream, existsSync, statSync } from 'fs';
 import { config } from '../config.js';
-import { db } from '../db.js';
+import { db, dbPath, flushPersist } from '../db.js';
 import { denyMechanics, hashPassword, newSessionToken, requireAdminAuth, requireAdminPermission, verifyPassword } from '../auth.js';
 import { getAverageLabourCostPerHour, setAverageLabourCostPerHour } from '../workshopSettings.js';
 import { syncLabourLinesForJob } from '../jobInvoiceLabour.js';
@@ -8,6 +9,38 @@ import { hoursWorkedByAdminInRange } from '../services/attendanceService.js';
 import { streamWeeklyReportPdf } from '../teamWeeklyReport.js';
 
 export const adminRouter = Router();
+
+/**
+ * One-shot SQLite download for cloning production → development.
+ * Disabled unless ALLOW_DB_SNAPSHOT=1. Requires team-manage permission.
+ * Turn the env flag off again immediately after downloading.
+ */
+adminRouter.get('/db-snapshot', requireAdminPermission('can_manage_team_members'), async (req, res) => {
+  if (process.env.ALLOW_DB_SNAPSHOT !== '1') {
+    return res.status(403).json({
+      error:
+        'DB snapshot download is disabled. Set ALLOW_DB_SNAPSHOT=1 on this service temporarily, download once, then remove it.',
+    });
+  }
+  try {
+    await flushPersist();
+  } catch (e) {
+    return res.status(500).json({ error: `Could not flush DB to disk: ${e.message}` });
+  }
+  if (!existsSync(dbPath)) {
+    return res.status(404).json({ error: `DB file not found at ${dbPath}` });
+  }
+  const size = statSync(dbPath).size;
+  const filename = `workshop-${process.env.APP_ENV || 'snapshot'}-${new Date().toISOString().slice(0, 10)}.db`;
+  console.log(
+    `[workshop-db] DB snapshot download by admin id=${req.admin?.id} user=${req.admin?.username} bytes=${size} path=${dbPath}`,
+  );
+  res.setHeader('Content-Type', 'application/octet-stream');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.setHeader('Content-Length', String(size));
+  createReadStream(dbPath).pipe(res);
+});
+
 
 function normalizeBiometricPin(raw) {
   if (raw === undefined) return undefined;
@@ -590,8 +623,10 @@ adminRouter.delete('/team-stats/errors/:errorId', requireAdminPermission('can_ma
 adminRouter.get('/team-stats/parts-board', requireAdminPermission('can_view_statistics_reports'), (req, res) => {
   const jobs = db
     .prepare(
-      `SELECT j.id, j.job_number, j.created_at, v.registration, v.make, v.model
+      `SELECT j.id, j.job_number, j.created_at, v.registration, v.make, v.model,
+              c.name AS customer_name, c.company_name AS customer_company
        FROM jobs j JOIN vehicles v ON v.id = j.vehicle_id
+       LEFT JOIN customers c ON c.id = COALESCE(j.customer_id, v.customer_id)
        WHERE j.status = 'in_progress' ORDER BY j.created_at ASC, j.id ASC`,
     )
     .all();
@@ -615,6 +650,8 @@ adminRouter.get('/team-stats/parts-board', requireAdminPermission('can_view_stat
       registration: j.registration,
       make: j.make,
       model: j.model,
+      customer_name: j.customer_name || null,
+      customer_company: j.customer_company || null,
       created_at: j.created_at,
       parts,
       tasks: tasks.all(j.id),

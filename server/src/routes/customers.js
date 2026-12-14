@@ -1,23 +1,32 @@
 import { Router } from 'express';
 import { db } from '../db.js';
+import { appendLimitOffset, parseLimitOffset } from '../listQuery.js';
 
 export const customersRouter = Router();
 
 customersRouter.get('/', (req, res) => {
   const q = (req.query.q || '').trim();
-  let stmt;
+  // Keep the default page small — unlimited / 2000-row lists freeze the UI after MechanicDesk import.
+  const paging = parseLimitOffset(req.query, { defaultLimit: 200, maxLimit: 2000 });
+  // List payload omits portal_token (only needed when minting a portal link).
+  const listCols = `id, name, company_name, registration_number, email, phone, address, notes, created_at, updated_at`;
+  let sql;
+  let params = [];
   if (q) {
-    stmt = db.prepare(`
-      SELECT * FROM customers
+    // Picker UIs (new job / invoice) must pass q — a no-q list is A–Z capped and
+    // drops names like "THE CHEQUERED FLAG LTD (CFL)" that sort after the page limit.
+    sql = `
+      SELECT ${listCols} FROM customers
       WHERE name LIKE ? OR email LIKE ? OR phone LIKE ? OR IFNULL(company_name, '') LIKE ? OR IFNULL(registration_number, '') LIKE ?
       ORDER BY name
-    `);
+    `;
     const like = `%${q}%`;
-    res.json(stmt.all(like, like, like, like, like));
+    params = [like, like, like, like, like];
   } else {
-    stmt = db.prepare('SELECT * FROM customers ORDER BY name');
-    res.json(stmt.all());
+    sql = `SELECT ${listCols} FROM customers ORDER BY name`;
   }
+  const paged = appendLimitOffset(sql, params, paging);
+  res.json(db.prepare(paged.sql).all(...paged.params));
 });
 
 customersRouter.get('/:id', (req, res) => {

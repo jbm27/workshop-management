@@ -9,15 +9,46 @@ function resolveApiBase() {
 
 const API = resolveApiBase();
 
+/** Abort hung list/auth calls so pages leave "Loading…" instead of waiting forever. */
+const DEFAULT_FETCH_TIMEOUT_MS = Number(
+  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_TIMEOUT_MS) || 20000,
+);
+
 async function request(path, options = {}) {
   const token = typeof window !== 'undefined' ? window.localStorage.getItem('admin_token') : null;
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
   if (token && !headers.Authorization) headers.Authorization = `Bearer ${token}`;
 
-  const res = await fetch(API + path, {
-    headers,
-    ...options,
-  });
+  const { timeoutMs, signal: userSignal, ...fetchOptions } = options;
+  const ms =
+    Number.isFinite(timeoutMs) && timeoutMs > 0
+      ? timeoutMs
+      : Number.isFinite(DEFAULT_FETCH_TIMEOUT_MS) && DEFAULT_FETCH_TIMEOUT_MS > 0
+        ? DEFAULT_FETCH_TIMEOUT_MS
+        : 20000;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  if (userSignal) {
+    if (userSignal.aborted) controller.abort();
+    else userSignal.addEventListener('abort', () => controller.abort(), { once: true });
+  }
+
+  let res;
+  try {
+    res = await fetch(API + path, {
+      headers,
+      ...fetchOptions,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err?.name === 'AbortError' || err?.name === 'TimeoutError') {
+      throw new Error('Request timed out. The API may be busy — try again in a moment.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
   if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -120,7 +151,18 @@ export const api = {
   },
 
   customers: {
-    list: (q) => api.get(q ? `/customers?q=${encodeURIComponent(q)}` : '/customers'),
+    list: (qOrParams) => {
+      const sp = new URLSearchParams();
+      if (typeof qOrParams === 'string') {
+        if (qOrParams) sp.set('q', qOrParams);
+      } else if (qOrParams && typeof qOrParams === 'object') {
+        if (qOrParams.q) sp.set('q', qOrParams.q);
+        if (qOrParams.limit != null) sp.set('limit', String(qOrParams.limit));
+        if (qOrParams.offset != null) sp.set('offset', String(qOrParams.offset));
+      }
+      const qs = sp.toString();
+      return api.get('/customers' + (qs ? `?${qs}` : ''));
+    },
     get: (id) => api.get(`/customers/${id}`),
     vehicles: (id) => api.get(`/customers/${id}/vehicles`),
     create: (data) => api.post('/customers', data),
@@ -133,6 +175,8 @@ export const api = {
       const sp = new URLSearchParams();
       if (params?.q) sp.set('q', params.q);
       if (params?.customer_id) sp.set('customer_id', params.customer_id);
+      if (params?.limit != null) sp.set('limit', String(params.limit));
+      if (params?.offset != null) sp.set('offset', String(params.offset));
       return api.get('/vehicles' + (sp.toString() ? '?' + sp : ''));
     },
     get: (id) => api.get(`/vehicles/${id}`),
@@ -146,6 +190,9 @@ export const api = {
       const sp = new URLSearchParams();
       if (params?.status) sp.set('status', params.status);
       if (params?.q) sp.set('q', params.q);
+      if (params?.scope) sp.set('scope', params.scope);
+      if (params?.limit != null) sp.set('limit', String(params.limit));
+      if (params?.offset != null) sp.set('offset', String(params.offset));
       return api.get('/jobs' + (sp.toString() ? '?' + sp : ''));
     },
     get: (id) => api.get(`/jobs/${id}`),
@@ -259,6 +306,8 @@ export const api = {
       if (params?.status) sp.set('status', params.status);
       if (params?.job_id) sp.set('job_id', params.job_id);
       if (params?.q) sp.set('q', params.q);
+      if (params?.limit != null) sp.set('limit', String(params.limit));
+      if (params?.offset != null) sp.set('offset', String(params.offset));
       return api.get('/invoices' + (sp.toString() ? '?' + sp : ''));
     },
     myAssignedReceipts: () => api.get('/invoices/assigned-receipts/mine'),

@@ -47,7 +47,15 @@ export default function PartPriceSuggestions({ query, invoiceId, jobId, vehicle 
     const timer = setTimeout(() => {
       setState((s) => ({ ...s, loading: true }));
       api.partPrices
-        .search({ q, invoice_id: invoiceId, job_id: jobId, include_other: showOther ? 1 : undefined })
+        .search({
+          q,
+          invoice_id: invoiceId,
+          job_id: jobId,
+          // A quote not saved yet (New quote page): search by the car picked on the form.
+          make: !invoiceId && !jobId ? vehicle?.make || undefined : undefined,
+          model: !invoiceId && !jobId ? vehicle?.model || undefined : undefined,
+          include_other: showOther ? 1 : undefined,
+        })
         .catch((err) => {
           // Test site before the server is updated: work the prices out in the browser instead.
           if (!previewPricesAllowed()) throw err;

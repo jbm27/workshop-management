@@ -63,19 +63,20 @@ async function importMechanicDesk() {
     const email = normaliseString(row.Email);
     const address = buildAddress(row);
     const notes = normaliseString(row.Note);
+    const kraPin = normaliseString(row['Tax Registration Number']);
 
     if (!extId || !name) continue;
 
     let existing = null;
     if (email) {
-      existing = db.prepare('SELECT id FROM customers WHERE email = ?').get(email);
+      existing = db.prepare('SELECT id, registration_number FROM customers WHERE email = ?').get(email);
     }
     if (!existing && phone) {
-      existing = db.prepare('SELECT id FROM customers WHERE phone = ?').get(phone);
+      existing = db.prepare('SELECT id, registration_number FROM customers WHERE phone = ?').get(phone);
     }
     if (!existing) {
       existing = db
-        .prepare('SELECT id FROM customers WHERE name = ? AND (phone IS NULL OR phone = ?)')
+        .prepare('SELECT id, registration_number FROM customers WHERE name = ? AND (phone IS NULL OR phone = ?)')
         .get(name, phone || null);
     }
 
@@ -83,13 +84,20 @@ async function importMechanicDesk() {
     if (existing) {
       dbId = existing.id;
       customersMatched += 1;
+      // Backfill empty KRA / tax PIN only — never overwrite staff-entered values
+      if (kraPin && !(existing.registration_number && String(existing.registration_number).trim())) {
+        db.prepare(
+          `UPDATE customers SET registration_number = ?, updated_at = datetime('now')
+           WHERE id = ? AND (registration_number IS NULL OR trim(registration_number) = '')`,
+        ).run(kraPin, dbId);
+      }
     } else {
       const result = db
         .prepare(
-          `INSERT INTO customers (name, email, phone, address, notes)
-           VALUES (?, ?, ?, ?, ?)`,
+          `INSERT INTO customers (name, email, phone, address, notes, registration_number)
+           VALUES (?, ?, ?, ?, ?, ?)`,
         )
-        .run(name, email || null, phone || null, address || null, notes || null);
+        .run(name, email || null, phone || null, address || null, notes || null, kraPin || null);
       dbId = result.lastInsertRowid;
       customersInserted += 1;
     }

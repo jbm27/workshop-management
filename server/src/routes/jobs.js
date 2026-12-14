@@ -11,13 +11,12 @@ import { streamJobSummaryPdf } from '../jobSummaryPdf.js';
 import { streamJobTasksPdf } from '../jobTasksPdf.js';
 import { deductOutstandingStockForJob } from '../invoiceStockDeduction.js';
 import {
-  JOB_INVOICE_SEQUENCE_BASELINE,
   QUOTE_SEQUENCE_BASELINE,
   normalizeDocumentNumber,
   isJobNumberTaken,
-  isInvoiceNumberTaken,
   bumpSequenceFromJobNumber,
   invoiceNumberForJobOrNext,
+  nextJobNumber,
 } from '../sequences.js';
 import {
   checkJobIntakeHandover,
@@ -27,6 +26,7 @@ import {
   checkRepeatVisitsFinishedForMother,
   loadJobForCardRules,
 } from '../jobCardRules.js';
+import { appendLimitOffset, parseLimitOffset } from '../listQuery.js';
 
 export const jobsRouter = Router();
 
@@ -48,15 +48,6 @@ function assertNotMechanic(req, res) {
     return false;
   }
   return true;
-}
-
-function nextJobNumber() {
-  const row = db.prepare('SELECT value FROM sequences WHERE name = ?').get('job_number');
-  let next = (row?.value ?? JOB_INVOICE_SEQUENCE_BASELINE) + 1;
-  // Skip numbers already used by a job or by an invoice, so the job's invoice can be INV-{same number}.
-  while (isJobNumberTaken(`J${next}`) || isInvoiceNumberTaken(`INV-${next}`)) next += 1;
-  db.prepare('UPDATE sequences SET value = ? WHERE name = ?').run(next, 'job_number');
-  return `J${next}`;
 }
 
 const jobDetailSql = `
@@ -232,6 +223,9 @@ function fullJob(jobId) {
     };
   }
   out.intake_handover_complete = checkJobIntakeHandover(job).ok;
+  out.has_billing_documents = Boolean(
+    db.prepare(`SELECT 1 AS ok FROM invoices WHERE job_id = ? LIMIT 1`).get(jobId),
+  );
   out.unfinalized_lpo_ipr_count = countUnfinalizedLpoIprForJob(jobId);
   if (Number(out.is_repeat_job) === 1) {
     out.repeat_reason_label = out.repeat_reason ? repeatReasonLabel(out.repeat_reason) : null;
@@ -285,47 +279,66 @@ jobsRouter.get('/', requireAdminAuth, (req, res) => {
   const isM = req.admin.is_mechanic;
   const status = req.query.status;
   const q = (req.query.q || '').trim();
-  let stmt, rows;
-  const taskCountSelect = '(SELECT COUNT(*) FROM job_tasks WHERE job_id = j.id) as task_count';
+  const scope = String(req.query.scope || '').trim().toLowerCase();
+  const paging = parseLimitOffset(req.query, { defaultLimit: 200, maxLimit: 2000 });
+  // Board/list only needs these columns — avoid SELECT j.* + per-row task_count (unused by client, expensive).
+  const listSelect = `
+    SELECT j.id, j.job_number, j.status, j.description, j.is_repeat_job, j.created_at, j.customer_id, j.vehicle_id,
+      v.registration, v.make, v.model, c.name as customer_name
+  `;
+  let sql;
+  let params = [];
   const mechanicStatusFilter = isM ? `AND j.status IN ('in_progress','vehicle_released')` : '';
   if (isM && status && !MECHANIC_ALLOWED_JOB_STATUSES.includes(String(status))) {
     return res.json([]);
   }
+  const searchSql = q
+    ? `(j.job_number LIKE ? OR IFNULL(j.description, '') LIKE ? OR jtk.description LIKE ? OR v.registration LIKE ? OR IFNULL(c.name, '') LIKE ? OR IFNULL(c.company_name, '') LIKE ?)`
+    : '';
+  const searchJoin = q ? `LEFT JOIN job_tasks jtk ON jtk.job_id = j.id` : '';
+  const like = q ? `%${q}%` : '';
+  const searchParams = q ? [like, like, like, like, like, like] : [];
   if (status) {
-    stmt = db.prepare(`
-      SELECT j.*, v.registration, v.make, v.model, c.name as customer_name, ${taskCountSelect}
+    sql = `
+      ${listSelect}
       FROM jobs j
       JOIN vehicles v ON j.vehicle_id = v.id
       LEFT JOIN customers c ON j.customer_id = c.id
+      ${searchJoin}
       WHERE j.status = ? ${mechanicStatusFilter}
+        ${q ? `AND ${searchSql}` : ''}
+      ${q ? 'GROUP BY j.id' : ''}
       ORDER BY j.created_at DESC
-    `);
-    rows = stmt.all(status);
+    `;
+    params = [status, ...searchParams];
   } else if (q) {
-    stmt = db.prepare(`
-      SELECT j.*, v.registration, v.make, v.model, c.name as customer_name, ${taskCountSelect}
+    sql = `
+      ${listSelect}
       FROM jobs j
       JOIN vehicles v ON j.vehicle_id = v.id
       LEFT JOIN customers c ON j.customer_id = c.id
-      LEFT JOIN job_tasks jtk ON jtk.job_id = j.id
-      WHERE (j.job_number LIKE ? OR IFNULL(j.description, '') LIKE ? OR jtk.description LIKE ? OR v.registration LIKE ? OR (c.name LIKE ?))
+      ${searchJoin}
+      WHERE ${searchSql}
         ${isM ? `AND j.status IN ('in_progress','vehicle_released')` : ''}
       GROUP BY j.id
       ORDER BY j.created_at DESC
-    `);
-    const like = `%${q}%`;
-    rows = stmt.all(like, like, like, like, like);
+    `;
+    params = searchParams;
   } else {
-    stmt = db.prepare(`
-      SELECT j.*, v.registration, v.make, v.model, c.name as customer_name, ${taskCountSelect}
+    const activeOnly = scope === 'active' || (!scope && !isM);
+    sql = `
+      ${listSelect}
       FROM jobs j
       JOIN vehicles v ON j.vehicle_id = v.id
       LEFT JOIN customers c ON j.customer_id = c.id
       WHERE 1=1 ${mechanicStatusFilter}
+        ${activeOnly ? `AND j.status NOT IN ('completed','cancelled')` : ''}
       ORDER BY j.created_at DESC
-    `);
-    rows = stmt.all();
+    `;
+    params = [];
   }
+  const paged = appendLimitOffset(sql, params, paging);
+  const rows = db.prepare(paged.sql).all(...paged.params);
   res.json(isM ? rows.map(stripJobForMechanic) : rows);
 });
 

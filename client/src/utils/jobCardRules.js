@@ -1,7 +1,21 @@
 const INTAKE_HANDOVER_MESSAGE =
   'Record mileage in, fuel in, and valuables in the Mileage & fuel section before using quotes, invoices, or LPOs/IPRs.';
 
+/**
+ * Mirror of server historic exemption for MechanicDesk / closed jobs.
+ * Prefer job.intake_handover_complete from the API when present.
+ */
+export function isHistoricBillingExempt(job) {
+  if (!job) return false;
+  const status = String(job.status || '');
+  if (status === 'completed' || status === 'cancelled') return true;
+  if (job.has_billing_documents === true) return true;
+  if (job.has_billing_documents === false) return false;
+  return false;
+}
+
 export function jobIntakeHandoverComplete(job) {
+  if (isHistoricBillingExempt(job)) return true;
   if (job?.intake_handover_complete === true) return true;
   if (job?.intake_handover_complete === false) return false;
   const oi = job?.odometer_in != null && job.odometer_in !== '' ? Number(job.odometer_in) : NaN;

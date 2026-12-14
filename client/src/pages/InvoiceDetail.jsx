@@ -5,6 +5,7 @@ import JobInvoiceLpoIprPanel from '../components/JobInvoiceLpoIprPanel';
 import InvoiceLineVatSelect from '../components/InvoiceLineVatSelect';
 import StockItemSearchInput from '../components/StockItemSearchInput';
 import PartPriceSuggestions, { estimateNote, EstimateTag, UsedOptionTag } from '../components/PartPriceSuggestions';
+import CustomerSearchInput from '../components/CustomerSearchInput';
 import { useAdmin } from '../auth/AdminContext';
 import { formatStockItemLabel } from '../utils/stockItemLabel';
 import { invoiceLineNet, invoiceLineVat, invoiceVatLabel, computeInvoiceTotalsFromLines, vatFromFormData, vatFromElementIds, vatModeFromLine } from '../utils/invoiceLineVat';
@@ -20,7 +21,7 @@ import EditableDocumentNumber from '../components/EditableDocumentNumber';
 import { useInvoiceLineDragReorder } from '../hooks/useInvoiceLineDragReorder';
 import { canDownloadJobInvoicePdf, invoicePdfBlockedMessage } from '../utils/jobCardRules';
 
-const emptyStockLineDraft = () => ({ query: '', stockItemId: null, unitPrice: '' });
+const emptyStockLineDraft = () => ({ query: '', stockItemId: null, unitPrice: '', purchasePrice: '' });
 
 function kes(n) {
   const x = Number(n);
@@ -64,7 +65,7 @@ export default function InvoiceDetail() {
   const [quoteEditStock, setQuoteEditStock] = useState({ query: '', stockItemId: null });
   const [copyQuoteOpen, setCopyQuoteOpen] = useState(false);
   const [copyQuoteBusy, setCopyQuoteBusy] = useState(false);
-  const [copyCustomers, setCopyCustomers] = useState([]);
+  const [copyCustomer, setCopyCustomer] = useState(null);
   const [copyCustomerId, setCopyCustomerId] = useState('');
   const [copyVehicleId, setCopyVehicleId] = useState('');
   const [copyVehicles, setCopyVehicles] = useState([]);
@@ -232,6 +233,7 @@ export default function InvoiceDetail() {
     const description = quoteLineDraft.query.trim();
     const quantity = Number(fd.get('quantity')) || 1;
     const unit_price = Number(quoteLineDraft.unitPrice || fd.get('unit_price')) || 0;
+    const purchase_price = inv?.type === 'quote' ? 0 : Number(quoteLineDraft.purchasePrice || fd.get('purchase_price')) || 0;
     if (!description) return alert('Item description is required');
     let vat;
     try {
@@ -244,6 +246,7 @@ export default function InvoiceDetail() {
         description,
         quantity,
         unit_price,
+        purchase_price,
         subtext: String(fd.get('subtext') || '').trim() || undefined,
         discount_percent: readLineDiscountPercent(null) || Number(fd.get('discount_percent')) || 0,
         stock_item_id: quoteLineDraft.stockItemId || undefined,
@@ -299,10 +302,19 @@ export default function InvoiceDetail() {
   };
 
   const openCopyToQuote = () => {
-    setCopyCustomerId(inv?.customer_id ? String(inv.customer_id) : '');
+    const cid = inv?.customer_id ? String(inv.customer_id) : '';
+    setCopyCustomerId(cid);
+    setCopyCustomer(
+      cid
+        ? {
+            id: inv.customer_id,
+            name: inv.customer_name || '',
+            company_name: inv.customer_company_name || null,
+          }
+        : null,
+    );
     setCopyVehicleId(inv?.vehicle_id ? String(inv.vehicle_id) : '');
     setCopyQuoteOpen(true);
-    api.customers.list().then(setCopyCustomers).catch(() => setCopyCustomers([]));
   };
 
   useEffect(() => {
@@ -678,8 +690,17 @@ export default function InvoiceDetail() {
         )}
         {canEditQuoteLines && (
           <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: '0 0 0.75rem' }}>
-            The <strong>Labour</strong> line is always quantity <strong>1</strong>; enter the quoted labour{' '}
-            <strong>sale (ex VAT)</strong> as that line unit price. Choose VAT per line below. Drag the <strong>⋮⋮</strong> handle to reorder lines and section headers.
+            {isQuote ? (
+              <>
+                The <strong>Labour</strong> line is always quantity <strong>1</strong>; enter the quoted labour{' '}
+                <strong>sale (ex VAT)</strong> as the unit price. Choose VAT per line below. Drag the <strong>⋮⋮</strong> handle to reorder lines and section headers.
+              </>
+            ) : (
+              <>
+                The <strong>Labour</strong> line is fixed at quantity 1: enter the labour <strong>sale (ex VAT)</strong> as the unit price.
+                Choose VAT per sale line below. Link lines to <strong>store items</strong> via search. Drag the <strong>⋮⋮</strong> handle to reorder lines and section headers.
+              </>
+            )}
           </p>
         )}
         {isQuote && items.length > 0 && (
@@ -694,7 +715,12 @@ export default function InvoiceDetail() {
             style={{ marginBottom: '1rem', padding: '1rem', background: 'var(--bg)', borderRadius: 'var(--radius)' }}
           >
             <div
-              style={{ display: 'grid', gridTemplateColumns: '1fr 80px 100px 140px auto', gap: '0.5rem', alignItems: 'end' }}
+              style={{
+                display: 'grid',
+                gridTemplateColumns: isQuote ? '1fr 80px 100px 140px auto' : '1fr 80px 100px 100px 140px auto',
+                gap: '0.5rem',
+                alignItems: 'end',
+              }}
               className="form-row-quote"
             >
               <div className="form-group" style={{ margin: 0 }}>
@@ -708,6 +734,7 @@ export default function InvoiceDetail() {
                       query: formatStockItemLabel(item),
                       stockItemId: item.id,
                       unitPrice: item.sell_price != null ? String(item.sell_price) : '',
+                      purchasePrice: item.cost_price != null ? String(item.cost_price) : '',
                     })
                   }
                   placeholder="Search store or type description…"
@@ -716,8 +743,22 @@ export default function InvoiceDetail() {
               </div>
               <div className="form-group" style={{ margin: 0 }}>
                 <label>Qty</label>
-                <input type="number" name="quantity" min="0.01" step="0.01" defaultValue="1" />
+                <input type="number" name="quantity" min="1" step="1" defaultValue="1" />
               </div>
+              {!isQuote && (
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label>Purchase (estimate)</label>
+                  <input
+                    type="number"
+                    name="purchase_price"
+                    min="0"
+                    step="0.01"
+                    value={quoteLineDraft.purchasePrice}
+                    onChange={(e) => setQuoteLineDraft((d) => ({ ...d, purchasePrice: e.target.value }))}
+                    placeholder="0"
+                  />
+                </div>
+              )}
               <div className="form-group" style={{ margin: 0 }}>
                 <label>Sale (ex VAT)</label>
                 <input
@@ -808,11 +849,11 @@ export default function InvoiceDetail() {
             <thead>
               <tr>
                 {canEditQuoteLines && <th style={{ width: '1.75rem' }} aria-label="Reorder" />}
-                <th>Description</th>
-                {isQuote && <th>Customer approved</th>}
+                <th>Item</th>
+                {isQuote && <th>Approved</th>}
                 <th>Qty</th>
-                {!isQuote && <th>Purchase (unit)</th>}
-                <th>Unit price (ex VAT)</th>
+                {!isQuote && <th>Purchase (unit cost)</th>}
+                <th>Sale (ex VAT)</th>
                 <th>VAT</th>
                 <th>Line total (ex VAT)</th>
                 {canEditQuoteLines && <th></th>}
@@ -922,7 +963,28 @@ export default function InvoiceDetail() {
                           />
                         )}
                       </td>
-                      {!isQuote && <td style={{ color: 'var(--text-muted)' }}>{kes(it.purchase_price)}</td>}
+                      {!isQuote && (
+                        <td>
+                          {labour ? (
+                            <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                              {kes(it.purchase_price)}
+                            </span>
+                          ) : Number(it.lpo_line_count) > 0 || Number(it.ipr_line_count) > 0 ? (
+                            <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                              {kes(it.purchase_price)}
+                            </span>
+                          ) : (
+                            <input
+                              type="number"
+                              id={`purchase-${it.id}`}
+                              min="0"
+                              step="0.01"
+                              defaultValue={it.purchase_price ?? 0}
+                              style={{ width: '5rem' }}
+                            />
+                          )}
+                        </td>
+                      )}
                       <td>
                         <input
                           type="number"
@@ -954,6 +1016,12 @@ export default function InvoiceDetail() {
                             const subtextVal = String(document.getElementById(`item-subtext-${it.id}`)?.value || '').trim();
                             const subtextPayload = subtextVal ? subtextVal : null;
                             const lineDiscount = readLineDiscountPercent(`item-discount-${it.id}`);
+                            const purchaseEl = document.getElementById(`purchase-${it.id}`);
+                            const purchase_price = isQuote
+                              ? 0
+                              : purchaseEl
+                                ? Number(purchaseEl.value) || 0
+                                : Number(it.purchase_price) || 0;
                             if (labour) {
                               updateQuoteItem(it.id, { unit_price: sale, subtext: subtextPayload, discount_percent: lineDiscount, ...vat });
                               return;
@@ -965,6 +1033,7 @@ export default function InvoiceDetail() {
                                 description: desc,
                                 quantity: itemQty,
                                 unit_price: sale,
+                                purchase_price,
                                 stock_item_id: quoteEditStock.stockItemId,
                                 subtext: subtextPayload,
                                 discount_percent: lineDiscount,
@@ -1096,21 +1165,16 @@ export default function InvoiceDetail() {
               </p>
               <div className="form-group">
                 <label>Customer *</label>
-                <select
-                  value={copyCustomerId}
-                  onChange={(e) => {
-                    setCopyCustomerId(e.target.value);
+                <CustomerSearchInput
+                  selectedCustomer={copyCustomer}
+                  required
+                  placeholder="Search name, company, phone, or email…"
+                  onSelect={(c) => {
+                    setCopyCustomer(c);
+                    setCopyCustomerId(c ? String(c.id) : '');
                     setCopyVehicleId('');
                   }}
-                  required
-                >
-                  <option value="">— Select customer —</option>
-                  {copyCustomers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.company_name ? `${c.company_name}${c.name ? ` · ${c.name}` : ''}` : c.name}
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
               <div className="form-group">
                 <label>Vehicle (optional)</label>

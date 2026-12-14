@@ -1,10 +1,38 @@
 import { db } from './db.js';
+import {
+  SEQUENCE_OUTLIER_GAP,
+  extractDocumentNumeric,
+  syncDocumentSequences,
+} from './sequenceNumbers.js';
+
+export { SEQUENCE_OUTLIER_GAP, extractDocumentNumeric } from './sequenceNumbers.js';
 
 /** Numeric part for the next J / INV / QUO document (stored sequence is one less). */
 export const NEXT_JOB_INVOICE_NUMBER = 47093;
 export const JOB_INVOICE_SEQUENCE_BASELINE = NEXT_JOB_INVOICE_NUMBER - 1;
 /** Next standalone/job quote number is QUO-{QUOTE_SEQUENCE_BASELINE + 1} (default 2438). */
 export const QUOTE_SEQUENCE_BASELINE = 2437;
+
+function wrapperAll(sql, params = []) {
+  return db.prepare(sql).all(...params);
+}
+function wrapperGet(sql, params = []) {
+  return db.prepare(sql).get(...params);
+}
+function wrapperRun(sql, params = []) {
+  return db.prepare(sql).run(...params);
+}
+
+/** Raise lagging J/INV/QUO sequences to MAX dense extracted number; clamp KRA-sized outliers. */
+export function syncDocumentSequencesFromExisting() {
+  return syncDocumentSequences({
+    all: wrapperAll,
+    get: wrapperGet,
+    run: wrapperRun,
+    jobInvoiceBaseline: JOB_INVOICE_SEQUENCE_BASELINE,
+    quoteBaseline: QUOTE_SEQUENCE_BASELINE,
+  });
+}
 
 export function nextSequenceRef(seqName, prefix) {
   db.prepare('INSERT OR IGNORE INTO sequences (name, value) VALUES (?, ?)').run(seqName, JOB_INVOICE_SEQUENCE_BASELINE);
@@ -35,14 +63,28 @@ export function isInvoiceNumberTaken(invoiceNumber, excludeId = null) {
   return Boolean(row);
 }
 
+export function nextJobNumber() {
+  db.prepare('INSERT OR IGNORE INTO sequences (name, value) VALUES (?, ?)').run(
+    'job_number',
+    JOB_INVOICE_SEQUENCE_BASELINE,
+  );
+  const row = db.prepare('SELECT value FROM sequences WHERE name = ?').get('job_number');
+  let next = (row?.value ?? JOB_INVOICE_SEQUENCE_BASELINE) + 1;
+  // Skip numbers already used by a job or by an invoice, so the job's invoice can be INV-{same number}.
+  while (isJobNumberTaken(`J${next}`) || isInvoiceNumberTaken(`INV-${next}`)) next += 1;
+  db.prepare('UPDATE sequences SET value = ? WHERE name = ?').run(next, 'job_number');
+  return `J${next}`;
+}
+
 function bumpSequenceValue(seqName, num, baseline) {
   if (!Number.isFinite(num) || num <= 0) return;
   db.prepare('INSERT OR IGNORE INTO sequences (name, value) VALUES (?, ?)').run(seqName, baseline);
   const row = db.prepare('SELECT value FROM sequences WHERE name = ?').get(seqName);
-  const current = row?.value ?? baseline;
-  if (num > current) {
-    db.prepare('UPDATE sequences SET value = ? WHERE name = ?').run(num, seqName);
-  }
+  const current = Number(row?.value ?? baseline);
+  if (!(num > current)) return;
+  // A pasted KRA / CU number (e.g. INV-2223128) must not yank the workshop series forward.
+  if (num - Math.max(current, baseline) > SEQUENCE_OUTLIER_GAP) return;
+  db.prepare('UPDATE sequences SET value = ? WHERE name = ?').run(num, seqName);
 }
 
 /** Keep auto-numbering ahead when a manual number uses the standard J{n} pattern. */
@@ -89,8 +131,15 @@ export function nextStandaloneInvoiceNumber() {
   for (const seq of ['job_number', 'invoice_number']) {
     db.prepare('INSERT OR IGNORE INTO sequences (name, value) VALUES (?, ?)').run(seq, JOB_INVOICE_SEQUENCE_BASELINE);
   }
-  const jobSeq = Number(db.prepare("SELECT value FROM sequences WHERE name = 'job_number'").get()?.value) || JOB_INVOICE_SEQUENCE_BASELINE;
-  const invSeq = Number(db.prepare("SELECT value FROM sequences WHERE name = 'invoice_number'").get()?.value) || JOB_INVOICE_SEQUENCE_BASELINE;
+  let jobSeq =
+    Number(db.prepare("SELECT value FROM sequences WHERE name = 'job_number'").get()?.value) ||
+    JOB_INVOICE_SEQUENCE_BASELINE;
+  let invSeq =
+    Number(db.prepare("SELECT value FROM sequences WHERE name = 'invoice_number'").get()?.value) ||
+    JOB_INVOICE_SEQUENCE_BASELINE;
+  // Don't let a handful of INV-2223xxx rows pull the shared job/invoice counter to 2.2M.
+  if (invSeq - jobSeq > SEQUENCE_OUTLIER_GAP) invSeq = jobSeq;
+  if (jobSeq - invSeq > SEQUENCE_OUTLIER_GAP) jobSeq = invSeq;
   let n = Math.max(jobSeq, invSeq) + 1;
   while (isInvoiceNumberTaken(`INV-${n}`) || isJobNumberTaken(`J${n}`)) n += 1;
   db.prepare("UPDATE sequences SET value = ? WHERE name IN ('job_number', 'invoice_number')").run(n);
