@@ -258,6 +258,12 @@ input, select, textarea, button {
   overflow-x: auto;
 }
 
+@media (max-width: 900px) {
+  .form-row-quote {
+    grid-template-columns: 1fr !important;
+  }
+}
+
 /* Job reports: ~6 visible rows, scroll both axes, freeze header + Vehicle column */
 .job-reports-jobs-scroll {
   overflow: auto;
@@ -340,10 +346,12 @@ tr:hover td {
   color: var(--text);
   cursor: pointer;
   font-weight: 500;
+  text-decoration: none;
 }
 .btn:hover {
   background: rgba(31, 35, 40, 0.08);
   border-color: var(--text-muted);
+  text-decoration: none;
 }
 .btn.primary {
   background: var(--accent);
