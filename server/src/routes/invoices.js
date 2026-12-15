@@ -1080,6 +1080,20 @@ invoicesRouter.patch('/:id/items/:itemId', (req, res) => {
       req.params.itemId,
     );
   }
+  // { confirmed_price: 21500 }: the real price once the part is located. It replaces the estimated (new-part)
+  // price and the line is no longer marked (est.). If the customer chose second-hand, the new-part price is
+  // stored for the choice and the line keeps the second-hand price.
+  if (req.body.confirmed_price !== undefined && inv.type === 'quote') {
+    const confirmed = Number(String(req.body.confirmed_price).replace(/[, ]/g, ''));
+    if (!(confirmed > 0)) return res.status(400).json({ error: 'Enter the confirmed price' });
+    const cur = db.prepare('SELECT part_condition, used_price FROM invoice_items WHERE id = ?').get(req.params.itemId);
+    if (cur.part_condition === 'used') {
+      db.prepare('UPDATE invoice_items SET new_price = ?, price_estimated = 0, price_estimate_note = NULL WHERE id = ?').run(confirmed, req.params.itemId);
+    } else {
+      db.prepare('UPDATE invoice_items SET unit_price = ?, price_estimated = 0, price_estimate_note = NULL WHERE id = ?').run(confirmed, req.params.itemId);
+      syncNewPriceAfterEdit(req.params.itemId);
+    }
+  }
   if (inv.job_id) syncLabourLinesForJob(inv.job_id);
   else refreshInvoiceTotalsFromLineItems(req.params.id);
   const hasLpo = db.prepare('SELECT 1 FROM lpo_lines WHERE invoice_item_id = ? LIMIT 1').get(req.params.itemId);

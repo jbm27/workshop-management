@@ -184,8 +184,57 @@ export default function PartPriceSuggestions({ query, invoiceId, jobId, vehicle 
 }
 
 /**
- * "Est." tag on a quote line priced from past prices. Clicking it (staff) marks the price as confirmed,
- * e.g. once the supplier has come back with the real price.
+ * Small "enter the real price" box on a quote line (staff): used once a part has been located.
+ * Enter or the button saves; an empty box keeps `fallback` (when given).
+ */
+function PriceEntry({ label, placeholder, buttonText, fallback, onSave, hint }) {
+  const [v, setV] = useState('');
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    const raw = String(v).replace(/[, ]/g, '').trim();
+    const n = raw === '' ? Number(fallback) : Number(raw);
+    if (!(n > 0)) return alert('Enter the price (ex VAT, each).');
+    setBusy(true);
+    try {
+      await onSave(n);
+      setV('');
+    } catch (e) {
+      alert(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <span className="price-entry" title={hint}>
+      <span className="price-entry-label">{label}</span>
+      <span className="price-entry-row">
+      <span className="price-entry-box">
+        <span className="price-entry-kes">KES</span>
+        <input
+          inputMode="decimal"
+          value={v}
+          placeholder={placeholder}
+          onChange={(e) => setV(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              save();
+            }
+          }}
+          aria-label={label}
+        />
+      </span>
+      <button type="button" className="price-entry-btn" disabled={busy} onClick={save}>
+        {buttonText}
+      </button>
+      </span>
+    </span>
+  );
+}
+
+/**
+ * "Est." on a quote line priced from past prices. Staff get a box to enter the real price once the part is
+ * located (empty keeps the estimate): the line then shows that price and is no longer marked (est.).
  */
 export function EstimateTag({ item, onCleared, readOnly = false }) {
   if (Number(item?.price_estimated) !== 1) return null;
@@ -197,23 +246,24 @@ export function EstimateTag({ item, onCleared, readOnly = false }) {
       </span>
     );
   }
+  const estimate = item.part_condition === 'used' ? Number(item.new_price) : Number(item.unit_price);
   return (
-    <button
-      type="button"
-      className="est-tag est-btn"
-      title={`${title}. Click once the supplier has confirmed the price.`}
-      onClick={async () => {
-        if (!window.confirm(`Mark the price of "${item.description}" as confirmed? It will no longer show (est.) / "prices may vary" on the quote.`)) return;
-        try {
-          await api.invoices.updateItem(item.invoice_id, item.id, { price_estimated: 0 });
+    <span className="est-wrap">
+      <span className="est-tag" title={title}>
+        Est.
+      </span>
+      <PriceEntry
+        label="Real price once located:"
+        placeholder={estimate > 0 ? Number(estimate).toLocaleString() : ''}
+        buttonText="Confirm"
+        fallback={estimate}
+        hint={`${title}. Enter the price from the supplier (leave empty to keep the estimate) and confirm: the line is then no longer (est.).`}
+        onSave={async (n) => {
+          await api.invoices.updateItem(item.invoice_id, item.id, { confirmed_price: n });
           onCleared();
-        } catch (e) {
-          alert(e.message);
-        }
-      }}
-    >
-      Est. ✕
-    </button>
+        }}
+      />
+    </span>
   );
 }
 
@@ -253,9 +303,17 @@ export function UsedOptionTag({ item, onChanged, readOnly = false }) {
       <span className="used-tag used-asked">Customer asked for 2nd-hand</span>
     ) : (
       <span className="used-asked-wrap">
-        <button type="button" className="used-tag used-btn used-asked" onClick={edit} title="Add the second-hand price you found; the customer then chooses new or second-hand">
-          ♻ Customer asked for 2nd-hand: add price
-        </button>
+        <span className="used-tag used-asked">♻ Customer asked for 2nd-hand</span>
+        <PriceEntry
+          label="2nd-hand price once located:"
+          placeholder="e.g. 15,000"
+          buttonText="Add"
+          hint="Enter the second-hand price you found; the customer then chooses new or second-hand in the portal"
+          onSave={async (n) => {
+            await api.invoices.updateItem(item.invoice_id, item.id, { used_price: n });
+            onChanged?.();
+          }}
+        />
         <button
           type="button"
           className="used-add"

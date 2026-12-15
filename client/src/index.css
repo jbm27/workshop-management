@@ -1415,6 +1415,16 @@ tr.lp-row:hover > td { background: #fafaf8; }
 .used-asked-wrap { display: inline-flex; gap: 0.3rem; align-items: center; flex-wrap: wrap; }
 .used-btn { cursor: pointer; font-family: inherit; line-height: 1.4; }
 .used-add { margin-left: 0.35rem; font-size: 0.72rem; background: none; border: 0; padding: 0; color: var(--text-muted); text-decoration: underline; cursor: pointer; }
+.est-wrap { display: inline-flex; gap: 0.35rem; align-items: center; flex-wrap: wrap; }
+.price-entry { display: inline-flex; align-items: center; gap: 0.3rem; flex-wrap: wrap; margin: 0.15rem 0 0 0.35rem; font-size: 0.78rem; }
+.price-entry-label { color: var(--text-muted); }
+.price-entry-row { display: inline-flex; align-items: center; gap: 0.3rem; white-space: nowrap; }
+.price-entry-box { display: inline-flex; align-items: center; border: 1px solid #d4d4d4; border-radius: 6px; background: #fff; padding: 0 0.35rem; }
+.price-entry-kes { font-size: 0.72rem; color: var(--text-muted); margin-right: 0.2rem; }
+.price-entry-box input { width: 6.5rem; border: 0; outline: none; padding: 0.2rem 0; font-size: 0.82rem; background: transparent; }
+.price-entry-box:focus-within { border-color: #2563eb; box-shadow: 0 0 0 2px #dbeafe; }
+.price-entry-btn { font-size: 0.75rem; font-weight: 600; padding: 0.2rem 0.6rem; border-radius: 6px; border: 1px solid #111; background: #111; color: #fff; cursor: pointer; }
+.price-entry-btn:disabled { opacity: 0.5; cursor: default; }
 .cf-portal .cf-used { min-width: 12.5rem; margin-top: 0.45rem; border: 1px solid #c7d2fe; background: #f5f7ff; border-radius: 10px; padding: 0.45rem 0.65rem; font-size: 0.86rem; max-width: 30rem; }
 .cf-portal .cf-used summary { cursor: pointer; font-weight: 600; color: #3730a3; }
 .cf-portal .cf-used-opts { display: flex; flex-direction: column; gap: 0.35rem; margin-top: 0.5rem; }

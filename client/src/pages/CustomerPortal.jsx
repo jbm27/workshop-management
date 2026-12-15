@@ -1689,18 +1689,19 @@ function PortalDocumentTotals({ doc }) {
   );
 }
 
-/** Always at the top of a quote: prices on a quote can go up or down. */
+/** Always at the top of a quote: the prices are a rough guide and can go up or down. */
 function QuotePriceNotice({ hasEstimates }) {
   return (
     <div className="cf-est-note" role="note">
-      <strong>⚠ Quoted prices may go up or down</strong>
+      <strong>⚠ This quote is a rough guide price</strong>
       <span>
-        This quote is an estimate, not a final bill. Part prices are confirmed with our suppliers after you approve, so the
-        final price of an item may be higher or lower than shown here.
+        It is not a final bill. Part prices are confirmed with our suppliers once the parts are located, so the final
+        price of an item may be higher or lower than shown here.
         {hasEstimates
           ? ' Items marked (est.) are priced from what we recently charged for the same part on similar vehicles.'
           : ''}{' '}
-        Your final invoice shows the confirmed prices.
+        Second-hand prices shown as &ldquo;roughly&rdquo; are a guide until we find the part. Your final invoice shows the
+        confirmed prices.
       </span>
     </div>
   );
