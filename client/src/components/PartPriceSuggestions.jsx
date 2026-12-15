@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { previewPricesAllowed, searchPartPricesPreview } from '../utils/partPricesPreview';
+import { priceAgeTier } from '../utils/partPriceText';
+
+/** Warns when the price is old: prices go up, so check with the supplier before quoting it. */
+const AGE_TAG = { 1: 'Over a year old', 2: 'Over 3 years old: check the price' };
 
 function kes(n) {
   const v = Number(n);
@@ -103,7 +107,8 @@ export default function PartPriceSuggestions({ query, invoiceId, jobId, vehicle 
         <div className="pp-meta">
           <span className={`pp-match l${o.level}`}>{MATCH[o.level]}</span>{' '}
           {o.source === 'workshop' ? <span className="pp-src ours">Our system</span> : <span className="pp-src">Mechanic Desk</span>}{' '}
-          {o.used && <span className="pp-src used">Second-hand</span>} {monthYear(o.date)}
+          {o.used && <span className="pp-src used">Second-hand</span>}{' '}
+          {AGE_TAG[priceAgeTier(o.date)] && <span className={`pp-src old a${priceAgeTier(o.date)}`}>{AGE_TAG[priceAgeTier(o.date)]}</span>} {monthYear(o.date)}
           {o.matches > 1 ? ` · ${o.matches} times` : ''}
           {o.range && o.range[0] !== o.range[1] ? ` · ${kes(o.range[0])}–${kes(o.range[1]).replace('KES ', '')}` : ''}
         </div>

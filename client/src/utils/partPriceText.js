@@ -193,6 +193,16 @@ function vehicleLevel(car, target) {
   return target.family && car.family === target.family ? 2 : 1;
 }
 
+/** How old a past price is: 0 = within 12 months, 1 = within 3 years, 2 = older or no date. */
+export function priceAgeTier(date, now = Date.now()) {
+  const d = String(date || '').slice(0, 10);
+  if (!d) return 2;
+  const day = (n) => new Date(now - n * 864e5).toISOString().slice(0, 10);
+  if (d >= day(365)) return 0;
+  if (d >= day(3 * 365)) return 1;
+  return 2;
+}
+
 function median(nums) {
   const a = [...nums].sort((x, y) => x - y);
   const m = Math.floor(a.length / 2);
@@ -239,16 +249,17 @@ export function rankPartPrices(all, vocab, { q, make, model, limit = 6, includeO
   // Best record per supplier: closest car, then closest description, then most recent.
   // How closely the name matches: 0 = same words, 1 = one extra word ("front windscreen"), 2 = more.
   const closeness = (h) => Math.min(Math.max(h.extra, 0), 2);
-  const cutoff = new Date(Date.now() - 3 * 365 * 864e5).toISOString().slice(0, 10);
-  const stale = (date) => (String(date) < cutoff ? 1 : 0);
+  // How recent the sale is: 0 = last 12 months, 1 = last 3 years, 2 = older. Prices go up, so on a
+  // like-for-like match the newest sale gives the most accurate cost.
+  const stale = (date) => priceAgeTier(date);
   // Our own system's prices are newer than the Mechanic Desk history, so they win on an equal match.
   const ours = (rec) => (rec.source === 'workshop' ? 0 : 1);
   const better = (a, b) =>
     b.level - a.level ||
     closeness(a) - closeness(b) ||
     Number(!!a.rec.used) - Number(!!b.rec.used) ||
-    ours(a.rec) - ours(b.rec) ||
     stale(a.rec.date) - stale(b.rec.date) ||
+    ours(a.rec) - ours(b.rec) ||
     String(b.rec.date).localeCompare(String(a.rec.date));
   const groups = new Map();
   for (const h of hits) {
@@ -285,6 +296,7 @@ export function rankPartPrices(all, vocab, { q, make, model, limit = 6, includeO
       range: recent.length > 1 ? [Math.min(...recent), Math.max(...recent)] : null,
       source: best.rec.source,
       used: !!best.rec.used,
+      age: priceAgeTier(best.rec.date),
       ours_count: same.filter((h) => h.rec.source === 'workshop').length,
     });
   }
@@ -293,8 +305,8 @@ export function rankPartPrices(all, vocab, { q, make, model, limit = 6, includeO
       b.level - a.level ||
       a.closeness - b.closeness ||
       Number(a.used) - Number(b.used) ||
-      (a.source === 'workshop' ? 0 : 1) - (b.source === 'workshop' ? 0 : 1) ||
       stale(a.date) - stale(b.date) ||
+      (a.source === 'workshop' ? 0 : 1) - (b.source === 'workshop' ? 0 : 1) ||
       (a.kind === 'unknown') - (b.kind === 'unknown') ||
       String(b.date).localeCompare(String(a.date)),
   );

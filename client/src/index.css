@@ -1434,3 +1434,5 @@ tr.lp-row:hover > td { background: #fafaf8; }
 .pp-src { font-size: 0.7rem; font-weight: 600; padding: 0 0.35rem; border-radius: 999px; background: #f1f1f1; color: #666; }
 .pp-src.ours { background: #e0f2fe; color: #075985; }
 .pp-src.used { background: #eef2ff; color: #3730a3; }
+.pp-src.old { background: #fef3c7; color: #92400e; }
+.pp-src.old.a2 { background: #fee2e2; color: #991b1b; }
