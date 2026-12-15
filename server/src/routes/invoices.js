@@ -868,7 +868,7 @@ invoicesRouter.delete('/:id/payments/:paymentId', requireAdminPermission('can_re
 
 invoicesRouter.post('/:id/items', (req, res) => {
   const { description, quantity, unit_price, purchase_price, type, stock_item_id, vat_rate, vat_exempt, subtext, discount_percent } = req.body;
-  // Price picked from past prices (estimate): stored so the quote shows it as "(est.)" with "prices may vary".
+  // Price picked from past prices (estimate): stored so the quote shows it as "(est.)" in the "rough guide price" notice.
   const priceEstimated = req.body.price_estimated ? 1 : 0;
   const priceEstimateNote = priceEstimated ? String(req.body.price_estimate_note || '').slice(0, 200) || null : null;
   const inv = db.prepare('SELECT * FROM invoices WHERE id = ?').get(req.params.id);
@@ -2230,7 +2230,7 @@ export function sendInvoicePdf(invoiceId, res, { allowProvisional = false } = {}
     }
 
     const item = row.item;
-    // Quote lines priced from past prices are marked (est.) (explained in the "prices may vary" box below).
+    // Quote lines priced from past prices are marked (est.) (explained in the "rough guide price" box below).
     // Not *: on our quotes * already means non-genuine part.
     // ** = second-hand part (as in the footer: "**2nd hand parts come with limited warranty").
     const isUsed = item.part_condition === 'used';
@@ -2312,7 +2312,7 @@ export function sendInvoicePdf(invoiceId, res, { allowProvisional = false } = {}
   const paymentTermsGap = 10;
   const paymentTermsX = margin + paymentDetailsWidth + paymentTermsGap;
   const paymentTermsWidth = paymentAreaWidth - paymentDetailsWidth - paymentTermsGap;
-  const estimatedPaymentHeight = isQuoteDoc ? 118 : 102;
+  const estimatedPaymentHeight = 102;
   const estimatedSavingHeight = savingNote ? 28 : 0;
   const summaryBlockHeight = Math.max(totalsBoxHeight, estimatedPaymentHeight) + estimatedSavingHeight;
 
@@ -2321,12 +2321,17 @@ export function sendInvoicePdf(invoiceId, res, { allowProvisional = false } = {}
     summaryY = margin + 20;
   }
 
-  if (isQuoteDoc && items.some((it) => Number(it.price_estimated) === 1)) {
+  // Every quote: the same "rough guide price" notice as the customer portal.
+  if (isQuoteDoc) {
     const boxPad = 8;
-    const title = '(est.) Estimated part prices: prices may vary';
+    const title = 'This quote is a rough guide price';
     const body =
-      'Prices marked (est.) are estimates, based on what we recently charged for the same part on similar vehicles. ' +
-      'This lets us send your quote quickly. The final price may be slightly higher or lower once our supplier confirms it.';
+      'It is not a final bill. Part prices are confirmed with our suppliers once the parts are located, so the final ' +
+      'price of an item may be higher or lower than shown here.' +
+      (items.some((it) => Number(it.price_estimated) === 1)
+        ? ' Items marked (est.) are priced from what we recently charged for the same part on similar vehicles.'
+        : '') +
+      ' Your final invoice shows the confirmed prices.';
     doc.fontSize(9).font('Helvetica-Bold');
     const titleH = doc.heightOfString(title, { width: contentWidth - 2 * boxPad });
     doc.fontSize(8).font('Helvetica');
@@ -2341,20 +2346,6 @@ export function sendInvoicePdf(invoiceId, res, { allowProvisional = false } = {}
     doc.fillColor('#333333').fontSize(8).font('Helvetica').text(body, margin + boxPad, summaryY + boxPad + titleH + 3, { width: contentWidth - 2 * boxPad });
     doc.fillColor('#000000');
     summaryY += boxH + 8;
-  }
-
-  if (isQuoteDoc) {
-    doc.fontSize(8).font('Helvetica').text(
-      'Please note that this is an estimate only and not a final bill. In case of any additional costs, you will be notified for approval.',
-      margin,
-      summaryY,
-      { width: paymentAreaWidth },
-    );
-    summaryY = doc.y + 8;
-    if (summaryY + summaryBlockHeight > pageBottom) {
-      doc.addPage();
-      summaryY = margin + 20;
-    }
   }
 
   const paymentBlockY = summaryY;

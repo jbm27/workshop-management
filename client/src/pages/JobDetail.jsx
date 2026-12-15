@@ -3414,7 +3414,7 @@ export default function JobDetail() {
                     checked={!!quoteLineDraft.estimated}
                     onChange={(e) => setQuoteLineDraft((d) => ({ ...d, estimated: e.target.checked }))}
                   />
-                  Estimated price: show it as (est.) with the “prices may vary” note on the quote
+                  Estimated price: show it as (est.) with the “rough guide price” note on the quote
                 </label>
                 <label className="pp-est-row">
                   Second-hand option (optional, ex VAT each):
