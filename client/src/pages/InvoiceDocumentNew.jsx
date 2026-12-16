@@ -95,6 +95,7 @@ export default function InvoiceDocumentNew() {
   const [addItem, setAddItem] = useState(false);
   const [addHeader, setAddHeader] = useState(false);
   const [headerTitle, setHeaderTitle] = useState('');
+  const addItemFormRef = useRef(null);
   const [lineDraft, setLineDraft] = useState(emptyStockLineDraft);
   const [editingItemId, setEditingItemId] = useState(null);
   const [editingHeaderTitle, setEditingHeaderTitle] = useState('');
@@ -129,38 +130,56 @@ export default function InvoiceDocumentNew() {
     }
   };
 
-  const submitAddItem = (e) => {
-    e.preventDefault();
-    const fd = new FormData(e.target);
+  const lineFromAddForm = (fd) => {
     const description = lineDraft.query.trim();
-    if (!description) return alert('Item description is required');
-    let vat;
-    try {
-      vat = vatFromFormData(fd);
-    } catch (err) {
-      return alert(err.message);
-    }
+    if (!description) return null;
+    const vat = vatFromFormData(fd);
     const quantity = Number(fd.get('quantity')) || 1;
     const unit_price = Number(lineDraft.unitPrice || fd.get('unit_price')) || 0;
     const purchase_price = isQuote ? 0 : Number(lineDraft.purchasePrice || fd.get('purchase_price')) || 0;
-    setItems((rows) => [
-      ...rows,
-      makeLine({
-        description,
-        itemQuery: description,
-        stock_item_id: lineDraft.stockItemId || null,
-        quantity,
-        unit_price,
-        purchase_price,
-        type: lineDraft.stockItemId ? 'part' : 'other',
-        subtext: String(fd.get('subtext') || '').trim(),
-        discount_percent: readLineDiscountPercent(null) || Number(fd.get('discount_percent')) || 0,
-        ...vatModeFromLine({ vat_rate: vat.vat_rate, vat_exempt: vat.vat_exempt ? 1 : 0 }),
-        price_estimated: isQuote && lineDraft.estimated ? 1 : 0,
-        price_estimate_note: isQuote && lineDraft.estimated && lineDraft.estimate ? estimateNote(lineDraft.estimate) : null,
-        used_price: isQuote && Number(lineDraft.usedPrice) > 0 ? Number(lineDraft.usedPrice) : null,
-      }),
-    ]);
+    return makeLine({
+      description,
+      itemQuery: description,
+      stock_item_id: lineDraft.stockItemId || null,
+      quantity,
+      unit_price,
+      purchase_price,
+      type: lineDraft.stockItemId ? 'part' : 'other',
+      subtext: String(fd.get('subtext') || '').trim(),
+      discount_percent: Number(fd.get('discount_percent')) || 0,
+      ...vatModeFromLine({ vat_rate: vat.vat_rate, vat_exempt: vat.vat_exempt ? 1 : 0 }),
+      price_estimated: isQuote && lineDraft.estimated ? 1 : 0,
+      price_estimate_note: isQuote && lineDraft.estimated && lineDraft.estimate ? estimateNote(lineDraft.estimate) : null,
+      used_price: isQuote && Number(lineDraft.usedPrice) > 0 ? Number(lineDraft.usedPrice) : null,
+    });
+  };
+
+  const headerFromTitle = (title) => makeLine({ description: title, type: 'header', quantity: 0, unit_price: 0 });
+
+  /** Include an open + Header / + Item form so Create does not drop what the staff just typed. */
+  const commitOpenDrafts = () => {
+    const extras = [];
+    if (addHeader) {
+      const title = headerTitle.trim();
+      if (title) extras.push(headerFromTitle(title));
+    }
+    if (addItem && addItemFormRef.current && lineDraft.query.trim()) {
+      extras.push(lineFromAddForm(new FormData(addItemFormRef.current)));
+    }
+    return extras.filter(Boolean);
+  };
+
+  const submitAddItem = (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    let line;
+    try {
+      line = lineFromAddForm(fd);
+    } catch (err) {
+      return alert(err.message);
+    }
+    if (!line) return alert('Item description is required');
+    setItems((rows) => [...rows, line]);
     setAddItem(false);
     setLineDraft(emptyStockLineDraft());
     e.target.reset();
@@ -170,7 +189,7 @@ export default function InvoiceDocumentNew() {
     e.preventDefault();
     const title = headerTitle.trim();
     if (!title) return alert('Header title is required');
-    setItems((rows) => [...rows, makeLine({ description: title, type: 'header', quantity: 0, unit_price: 0 })]);
+    setItems((rows) => [...rows, headerFromTitle(title)]);
     setAddHeader(false);
     setHeaderTitle('');
   };
@@ -241,7 +260,13 @@ export default function InvoiceDocumentNew() {
     if (!customerId) return alert('Select or add a customer');
     if (isNewCustomer && !newCustomer.name?.trim()) return alert('Customer name is required');
     if (isNewVehicle && !newVehicle.registration?.trim()) return alert('Vehicle registration is required');
-    const payloadItems = items
+    let drafts;
+    try {
+      drafts = commitOpenDrafts();
+    } catch (err) {
+      return alert(err.message);
+    }
+    const payloadItems = [...items, ...drafts]
       .map((it) => {
         if (isHeaderLine(it)) {
           const title = String(it.description || it.itemQuery || '').trim();
@@ -551,6 +576,7 @@ export default function InvoiceDocumentNew() {
         </p>
         {addItem && (
           <form
+            ref={addItemFormRef}
             onSubmit={submitAddItem}
             style={{ marginBottom: '1rem', padding: '1rem', background: 'var(--bg)', borderRadius: 'var(--radius)' }}
           >
