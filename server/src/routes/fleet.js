@@ -125,7 +125,8 @@ fleetRouter.get('/maintenance', requireFleetAccess, (req, res) => {
         status: job.status,
         description: job.description || null,
         date_in: job.created_at,
-        date_out: job.completed_at || job.vehicle_released_at || null,
+        // The car left the workshop when it was released; "completed" can be days later (invoice paid).
+        date_out: job.vehicle_released_at || job.completed_at || null,
         odometer_in: job.odometer_in != null ? Number(job.odometer_in) : null,
         odometer_out: job.odometer_out != null ? Number(job.odometer_out) : null,
         work: workDescriptions(job.id),

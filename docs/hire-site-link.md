@@ -43,9 +43,25 @@ _Note for Homer and James, 14 Dec 2026. Built on the `development` branch here a
   - **Desk:** the car shows an **In workshop** badge with the job number. If a hire was already booked on it, the desk shows "Booked while in workshop: change the car".
   - **"Back from hire" check:** the automatic odometer update does not change the record's "last updated" time. That time is how the desk knows a car was checked after a hire.
 
+## Workshop days were wrong: fix before switching on (16 Dec 2026)
+
+- **The problem.** Mechanic Desk jobs that were still **new** in the export were imported as **in progress** with no finish date. In this app they look open for ever:
+  - the hire site counts those cars as in the workshop every day since, so the performance "ws" days are far too high;
+  - with this link, those cars would also be blocked from hire.
+- **Size.** On a copy rebuilt from the export the same way, 2026 shows **2,840** workshop days for the hire cars, against **87** in Mechanic Desk. 9 hire cars were affected (KBP 406F, KCJ 394G, KCJ 442Z, KCX 776J, KCB 722E, KDG 235D, KBW 212C, KAU 675F, KBW 554A), plus KCD 985R and 22 customers' jobs. After the repair it is 90 against 87; the difference is this week's test jobs.
+- **The repair (James, on production).** `server/src/scripts/closeStaleImportedJobs.js` closes each such job at Mechanic Desk's finish time. It skips any job with work recorded in this app.
+  1. Back up `workshop.db` and **stop the API**. A running API saves its own copy when it stops and would undo the repair.
+  2. `MECHANICDESK_XLS=../MechanicDeskData.xls node src/scripts/closeStaleImportedJobs.js` lists what it would close.
+  3. The same command with `APPLY=1` makes the changes. Then start the API.
+- **Also fixed:**
+  - the history sent to the hire site now counts the car as out on the day it was **released**, not the later "completed" day;
+  - the hire site ignores cancelled job cards;
+  - a future Mechanic Desk import closes "new" jobs whose finish time is before the export.
+- **Plate typo.** The workshop has the Chequered Flag Bluebird as **KCD 985R**; the hire site lists **KCC 985R**. One of them needs correcting, or that car gets no history or blocking.
+
 ## To switch it on (James)
 
-1. **Workshop:** merge `development` → `main` and deploy, so production has `/api/fleet/status`.
+1. **Workshop:** merge `development` → `main` and deploy, so production has `/api/fleet/status`. Then run the repair above.
 2. **Hire site:** review and merge `homer/workshop-link`. It is built on top of PR #40 (`homer/updates-2026-12-10`), so merge #40 first.
 3. **Hire site settings on Vercel:**
    - **Production:** nothing new. It uses the production workshop server, and `HIRE_FLEET_API_KEY` is already set.

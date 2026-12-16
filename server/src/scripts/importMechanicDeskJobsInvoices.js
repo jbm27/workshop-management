@@ -232,6 +232,12 @@ async function main() {
   const customerRows = xlsx.utils.sheet_to_json(workbook.Sheets.Customers, { defval: '' });
   const vehicleRows = xlsx.utils.sheet_to_json(workbook.Sheets.Vehicles, { defval: '' });
   const jobRows = xlsx.utils.sheet_to_json(workbook.Sheets.Jobs, { defval: '' });
+  // The export's date: the newest job's created day. A job still "new" whose finish time is before it was finished
+  // in practice; importing it as in progress left cars "in the workshop" for ever (Homer, 16 Dec 2026).
+  const exportDay = jobRows
+    .map((r) => String(parseMdDate(r['Created Date'] || r.Time) || '').slice(0, 10))
+    .sort()
+    .pop() || '';
   const invoiceRows = xlsx.utils.sheet_to_json(workbook.Sheets['Invoices Summary'], { defval: '' });
   const itemRows = xlsx.utils.sheet_to_json(workbook.Sheets['Invoice Items'], { defval: '' });
   const paymentRows = xlsx.utils.sheet_to_json(workbook.Sheets['Invoice Payment'], { defval: '' });
@@ -608,9 +614,10 @@ async function main() {
           if (vNum) maps.vehicleNumToDb.set(vNum, vehicleId);
         }
 
-        const status = mapJobStatus(j.row.Status);
         const created = parseMdDate(j.row['Created Date'] || j.row.Time);
         const finished = parseMdDate(j.row['Finish Time']);
+        let status = mapJobStatus(j.row.Status);
+        if (status === 'in_progress' && finished && exportDay && finished.slice(0, 10) < exportDay) status = 'completed';
         const completedAt = status === 'completed' ? finished || created : null;
         const notesParts = [normaliseString(j.row.Notes), normaliseString(j.row.Comments)].filter(Boolean);
         const desc = normaliseString(j.row.Description) || null;
