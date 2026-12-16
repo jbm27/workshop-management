@@ -503,6 +503,10 @@ function migrate(db) {
     if (!jobCols.includes('order_number')) {
       db.run('ALTER TABLE jobs ADD COLUMN order_number TEXT');
     }
+    // Customer follow-up after the car has gone home (dashboard list): when, who, and a short note.
+    for (const col of ['followed_up_at', 'followed_up_by', 'follow_up_note']) {
+      if (!jobCols.includes(col)) db.run(`ALTER TABLE jobs ADD COLUMN ${col} TEXT`);
+    }
   } catch (e) {
     if (!e.message?.includes('duplicate column')) throw e;
   }

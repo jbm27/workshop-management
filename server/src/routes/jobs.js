@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { config } from '../config.js';
 import { db } from '../db.js';
 import { requireAdminAuth, requireAdminPermission } from '../auth.js';
+import { parseFleetCustomerIds } from '../fleetAccess.js';
 import { allocateRepeatJobNumber } from '../repeatJobFamily.js';
 import { REPEAT_REASONS, isValidRepeatReason, repeatReasonLabel } from '../repeatReasons.js';
 import { getAverageLabourCostPerHour } from '../workshopSettings.js';
@@ -253,6 +254,52 @@ function fullJob(jobId) {
 const TEST_DRIVE_FUEL_LEVELS = ['Empty', '1/8', '1/4', '3/8', '1/2', '5/8', '3/4', '7/8', 'Full'];
 
 /** For repeat-job setup: searchable list of workshop jobs (any status). */
+/** How far back the follow-up list looks: cars that went home in the last 30 days. */
+const FOLLOW_UP_DAYS = 30;
+
+/**
+ * Customers to follow up with: jobs completed or released (the car has gone home) in the last 30 days that
+ * nobody has marked as followed up yet. Our own hire cars (HIRE_FLEET_CUSTOMER_IDS) are left out.
+ */
+jobsRouter.get('/follow-ups', requireAdminAuth, (req, res) => {
+  const fleetIds = parseFleetCustomerIds(process.env.HIRE_FLEET_CUSTOMER_IDS);
+  const rows = db
+    .prepare(
+      `SELECT j.id, j.job_number, j.status, j.description,
+              COALESCE(j.vehicle_released_at, j.completed_at, j.updated_at) AS went_home_at,
+              v.registration, v.make, v.model,
+              c.id AS customer_id, c.name AS customer_name, c.company_name, c.phone
+       FROM jobs j
+       JOIN vehicles v ON v.id = j.vehicle_id
+       LEFT JOIN customers c ON c.id = COALESCE(j.customer_id, v.customer_id)
+       WHERE j.status IN ('vehicle_released', 'completed')
+         AND j.followed_up_at IS NULL
+         AND COALESCE(j.vehicle_released_at, j.completed_at, j.updated_at) >= datetime('now', ?)
+       ORDER BY went_home_at ASC`,
+    )
+    .all(`-${FOLLOW_UP_DAYS} days`)
+    .filter((r) => !fleetIds.includes(Number(r.customer_id)));
+  const taskStmt = db.prepare('SELECT description FROM job_tasks WHERE job_id = ? ORDER BY sort_order, id');
+  res.json({
+    days: FOLLOW_UP_DAYS,
+    jobs: rows.map((r) => ({ ...r, tasks: taskStmt.all(r.id).map((t) => t.description).filter(Boolean) })),
+  });
+});
+
+/** Mark a job as followed up ({ note }), or undo it ({ undo: true }). */
+jobsRouter.post('/:id/follow-up', requireAdminAuth, (req, res) => {
+  const job = db.prepare('SELECT id FROM jobs WHERE id = ?').get(req.params.id);
+  if (!job) return res.status(404).json({ error: 'Job not found' });
+  if (req.body?.undo) {
+    db.prepare('UPDATE jobs SET followed_up_at = NULL, followed_up_by = NULL, follow_up_note = NULL WHERE id = ?').run(job.id);
+  } else {
+    const by = req.admin?.display_name || req.admin?.username || null;
+    const note = String(req.body?.note || '').trim().slice(0, 500) || null;
+    db.prepare("UPDATE jobs SET followed_up_at = datetime('now'), followed_up_by = ?, follow_up_note = ? WHERE id = ?").run(by, note, job.id);
+  }
+  res.json(db.prepare('SELECT id, followed_up_at, followed_up_by, follow_up_note FROM jobs WHERE id = ?').get(job.id));
+});
+
 jobsRouter.get('/for-repeat-link', requireAdminAuth, (req, res) => {
   if (!assertNotMechanic(req, res)) return;
   const q = (req.query.q || '').trim();

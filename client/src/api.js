@@ -186,6 +186,8 @@ export const api = {
     delete: (id) => api.delete(`/vehicles/${id}`),
   },
   jobs: {
+    followUps: () => api.get('/jobs/follow-ups'),
+    markFollowedUp: (id, body) => api.post(`/jobs/${id}/follow-up`, body || {}),
     list: (params) => {
       const sp = new URLSearchParams();
       if (params?.status) sp.set('status', params.status);
