@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
+import FollowUps from '../components/FollowUps';
 
 export default function Dashboard() {
   const [data, setData] = useState(null);
@@ -11,7 +12,13 @@ export default function Dashboard() {
   }, []);
 
   if (loading) return <div className="page-title">Loading…</div>;
-  if (!data) return <div className="page-title">Failed to load dashboard</div>;
+  if (!data)
+    return (
+      <>
+        <h1 className="page-title">Dashboard</h1>
+        <FollowUps />
+      </>
+    );
 
   return (
     <>
@@ -30,6 +37,7 @@ export default function Dashboard() {
           <div className="label">Revenue this month</div>
         </div>
       </div>
+      <FollowUps />
       <div className="card">
         <h3 style={{ marginTop: 0 }}>Jobs by status</h3>
         <div className="table-wrap">

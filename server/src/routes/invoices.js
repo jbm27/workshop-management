@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { setUsedOption, markUsedUnavailable, syncNewPriceAfterEdit } from '../quoteLineCondition.js';
 import { db, transactionSync } from '../db.js';
 import { config } from '../config.js';
 import {
@@ -706,6 +707,15 @@ invoicesRouter.post('/', (req, res) => {
         normalizeLineSubtext(it.subtext),
         normalizeDiscountPercent(it.discount_percent),
       );
+      // Quote lines from the "Past prices" finder: (est.) flag and an optional second-hand option.
+      if (resolvedType === 'quote' && (it.price_estimated || Number(it.used_price) > 0)) {
+        const newId = db.prepare('SELECT id FROM invoice_items WHERE invoice_id = ? ORDER BY id DESC LIMIT 1').get(invId)?.id;
+        if (newId && it.price_estimated) {
+          const note = String(it.price_estimate_note || '').trim().slice(0, 200) || null;
+          db.prepare('UPDATE invoice_items SET price_estimated = 1, price_estimate_note = ? WHERE id = ?').run(note, newId);
+        }
+        if (newId && Number(it.used_price) > 0) setUsedOption(newId, it.used_price);
+      }
     }
   }
   const jid = job_id != null && String(job_id).trim() !== '' ? parseInt(job_id, 10) : null;
@@ -858,6 +868,9 @@ invoicesRouter.delete('/:id/payments/:paymentId', requireAdminPermission('can_re
 
 invoicesRouter.post('/:id/items', (req, res) => {
   const { description, quantity, unit_price, purchase_price, type, stock_item_id, vat_rate, vat_exempt, subtext, discount_percent } = req.body;
+  // Price picked from past prices (estimate): stored so the quote shows it as "(est.)" in the "rough guide price" notice.
+  const priceEstimated = req.body.price_estimated ? 1 : 0;
+  const priceEstimateNote = priceEstimated ? String(req.body.price_estimate_note || '').slice(0, 200) || null : null;
   const inv = db.prepare('SELECT * FROM invoices WHERE id = ?').get(req.params.id);
   if (!inv) return res.status(404).json({ error: 'Invoice not found' });
   if (!requireJobIntakeHandover(req, res)) return;
@@ -913,8 +926,8 @@ invoicesRouter.post('/:id/items', (req, res) => {
   const lineDiscount = normalizeDiscountPercent(discount_percent);
   const sortOrder = nextInvoiceItemSortOrder(db, req.params.id);
   db.prepare(`
-    INSERT INTO invoice_items (invoice_id, description, quantity, unit_price, purchase_price, type, stock_item_id, vat_rate, vat_exempt, sort_order, subtext, discount_percent)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO invoice_items (invoice_id, description, quantity, unit_price, purchase_price, type, stock_item_id, vat_rate, vat_exempt, sort_order, subtext, discount_percent, price_estimated, price_estimate_note)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     req.params.id,
     resolved.description,
@@ -928,7 +941,13 @@ invoicesRouter.post('/:id/items', (req, res) => {
     sortOrder,
     lineSubtext,
     lineDiscount,
+    priceEstimated,
+    priceEstimateNote,
   );
+  if (inv.type === 'quote' && Number(req.body.used_price) > 0) {
+    const newId = db.prepare('SELECT id FROM invoice_items WHERE invoice_id = ? ORDER BY id DESC LIMIT 1').get(req.params.id)?.id;
+    if (newId) setUsedOption(newId, req.body.used_price);
+  }
   if (inv.job_id) syncLabourLinesForJob(inv.job_id);
   else refreshInvoiceTotalsFromLineItems(req.params.id);
   const stockWarning = afterInvoiceLinesChanged(req.params.id);
@@ -1046,6 +1065,35 @@ invoicesRouter.patch('/:id/items/:itemId', (req, res) => {
     req.params.itemId,
     req.params.id
   );
+  // Second-hand option: { used_price: 12000 } adds / changes it, { used_price: null } removes it.
+  syncNewPriceAfterEdit(req.params.itemId);
+  if (req.body.used_price !== undefined && inv.type === 'quote') setUsedOption(req.params.itemId, req.body.used_price);
+  // { used_unavailable: true }: we looked, no second-hand part is available (the customer sees this in the portal).
+  if (req.body.used_unavailable !== undefined && inv.type === 'quote') markUsedUnavailable(req.params.itemId, !!req.body.used_unavailable);
+  // Staff can tick / untick "estimated price" (e.g. once the supplier confirms the real price).
+  if (req.body.price_estimated !== undefined) {
+    const est = req.body.price_estimated ? 1 : 0;
+    db.prepare('UPDATE invoice_items SET price_estimated = ?, price_estimate_note = CASE WHEN ? = 1 THEN COALESCE(?, price_estimate_note) ELSE NULL END WHERE id = ?').run(
+      est,
+      est,
+      req.body.price_estimate_note != null ? String(req.body.price_estimate_note).slice(0, 200) : null,
+      req.params.itemId,
+    );
+  }
+  // { confirmed_price: 21500 }: the real price once the part is located. It replaces the estimated (new-part)
+  // price and the line is no longer marked (est.). If the customer chose second-hand, the new-part price is
+  // stored for the choice and the line keeps the second-hand price.
+  if (req.body.confirmed_price !== undefined && inv.type === 'quote') {
+    const confirmed = Number(String(req.body.confirmed_price).replace(/[, ]/g, ''));
+    if (!(confirmed > 0)) return res.status(400).json({ error: 'Enter the confirmed price' });
+    const cur = db.prepare('SELECT part_condition, used_price FROM invoice_items WHERE id = ?').get(req.params.itemId);
+    if (cur.part_condition === 'used') {
+      db.prepare('UPDATE invoice_items SET new_price = ?, price_estimated = 0, price_estimate_note = NULL WHERE id = ?').run(confirmed, req.params.itemId);
+    } else {
+      db.prepare('UPDATE invoice_items SET unit_price = ?, price_estimated = 0, price_estimate_note = NULL WHERE id = ?').run(confirmed, req.params.itemId);
+      syncNewPriceAfterEdit(req.params.itemId);
+    }
+  }
   if (inv.job_id) syncLabourLinesForJob(inv.job_id);
   else refreshInvoiceTotalsFromLineItems(req.params.id);
   const hasLpo = db.prepare('SELECT 1 FROM lpo_lines WHERE invoice_item_id = ? LIMIT 1').get(req.params.itemId);
@@ -1952,7 +2000,8 @@ export function sendInvoicePdf(invoiceId, res, { allowProvisional = false } = {}
     SELECT i.*, c.name as customer_name, c.company_name as customer_company_name, c.registration_number as customer_registration_number,
       c.email as customer_email, c.phone as customer_phone, c.address as customer_address,
       v.registration, v.make, v.model, v.vin, v.year, v.odometer, v.notes as vehicle_notes,
-      j.job_number, j.description as job_description, j.notes as job_notes, j.odometer_in, j.odometer_out, j.order_number as job_order_number, j.status as job_status
+      j.job_number, j.description as job_description, j.notes as job_notes, j.odometer_in, j.odometer_out, j.order_number as job_order_number, j.status as job_status,
+      j.vehicle_released_at as job_released_at, j.completed_at as job_completed_at
     FROM invoices i
     JOIN customers c ON i.customer_id = c.id
     LEFT JOIN vehicles v ON i.vehicle_id = v.id
@@ -2018,7 +2067,12 @@ export function sendInvoicePdf(invoiceId, res, { allowProvisional = false } = {}
   const numberPart = inv.invoice_number.replace(/^QUO-/, '').replace(/^INV-/, '');
   const title = inv.type === 'invoice' ? 'INVOICE' : 'QUOTE';
   const dateLabel = inv.type === 'invoice' ? 'Invoice Date' : 'Issue Date';
-  const issueDate = new Date(inv.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  // A job's invoice is opened when the car comes in, so created_at is the check-in date. Show the date
+  // it was issued instead: when the car was released (or the job completed), or today while the job is
+  // still in progress. Quotes and invoices not tied to a job keep their own date.
+  const issuedAt =
+    inv.type === 'invoice' && inv.job_id ? inv.job_released_at || inv.job_completed_at || new Date().toISOString() : inv.created_at;
+  const issueDate = new Date(issuedAt).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
   const titleLine = `${title} #${numberPart}`;
   const dateLine = provisional
     ? `${dateLabel}: ${issueDate}\nPROVISIONAL – work in progress`
@@ -2176,8 +2230,22 @@ export function sendInvoicePdf(invoiceId, res, { allowProvisional = false } = {}
     }
 
     const item = row.item;
-    const desc = item.description || '';
-    const subtext = String(item.subtext || '').trim();
+    // Quote lines priced from past prices are marked (est.) (explained in the "rough guide price" box below).
+    // Not *: on our quotes * already means non-genuine part.
+    // ** = second-hand part (as in the footer: "**2nd hand parts come with limited warranty").
+    const isUsed = item.part_condition === 'used';
+    const desc = `${item.description || ''}${inv.type === 'quote' && Number(item.price_estimated) === 1 ? ' (est.)' : ''}${
+      isUsed && !/second.?hand/i.test(item.description || '') ? ' (second-hand) **' : isUsed ? ' **' : ''
+    }`;
+    let optionNote = '';
+    if (inv.type === 'quote' && Number(item.used_price) > 0) {
+      const newP = Number(item.new_price ?? item.unit_price) || 0;
+      const usedP = Number(item.used_price) || 0;
+      optionNote = isUsed
+        ? `Second-hand chosen. New part: ${kshFormat(newP)} each.`
+        : `Second-hand option: ${kshFormat(usedP)} each (${kshFormat(Math.max(0, newP - usedP))} less). May not last as long as new.`;
+    }
+    const subtext = [String(item.subtext || '').trim(), optionNote].filter(Boolean).join('\n');
     const qty = item.quantity || 1;
     const unitPrice = item.unit_price || 0;
     const amount = invoiceLineNet(item);
@@ -2244,7 +2312,7 @@ export function sendInvoicePdf(invoiceId, res, { allowProvisional = false } = {}
   const paymentTermsGap = 10;
   const paymentTermsX = margin + paymentDetailsWidth + paymentTermsGap;
   const paymentTermsWidth = paymentAreaWidth - paymentDetailsWidth - paymentTermsGap;
-  const estimatedPaymentHeight = isQuoteDoc ? 118 : 102;
+  const estimatedPaymentHeight = 102;
   const estimatedSavingHeight = savingNote ? 28 : 0;
   const summaryBlockHeight = Math.max(totalsBoxHeight, estimatedPaymentHeight) + estimatedSavingHeight;
 
@@ -2253,18 +2321,31 @@ export function sendInvoicePdf(invoiceId, res, { allowProvisional = false } = {}
     summaryY = margin + 20;
   }
 
+  // Every quote: the same "rough guide price" notice as the customer portal.
   if (isQuoteDoc) {
-    doc.fontSize(8).font('Helvetica').text(
-      'Please note that this is an estimate only and not a final bill. In case of any additional costs, you will be notified for approval.',
-      margin,
-      summaryY,
-      { width: paymentAreaWidth },
-    );
-    summaryY = doc.y + 8;
-    if (summaryY + summaryBlockHeight > pageBottom) {
+    const boxPad = 8;
+    const title = 'This quote is a rough guide price';
+    const body =
+      'It is not a final bill. Part prices are confirmed with our suppliers once the parts are located, so the final ' +
+      'price of an item may be higher or lower than shown here.' +
+      (items.some((it) => Number(it.price_estimated) === 1)
+        ? ' Items marked (est.) are priced from what we recently charged for the same part on similar vehicles.'
+        : '') +
+      ' Your final invoice shows the confirmed prices.';
+    doc.fontSize(9).font('Helvetica-Bold');
+    const titleH = doc.heightOfString(title, { width: contentWidth - 2 * boxPad });
+    doc.fontSize(8).font('Helvetica');
+    const bodyH = doc.heightOfString(body, { width: contentWidth - 2 * boxPad });
+    const boxH = boxPad + titleH + 3 + bodyH + boxPad;
+    if (summaryY + boxH + summaryBlockHeight > pageBottom) {
       doc.addPage();
       summaryY = margin + 20;
     }
+    doc.save().roundedRect(margin, summaryY, contentWidth, boxH, 4).fillAndStroke('#fff8e6', '#e0a526').restore();
+    doc.fillColor('#7a4b00').fontSize(9).font('Helvetica-Bold').text(title, margin + boxPad, summaryY + boxPad, { width: contentWidth - 2 * boxPad });
+    doc.fillColor('#333333').fontSize(8).font('Helvetica').text(body, margin + boxPad, summaryY + boxPad + titleH + 3, { width: contentWidth - 2 * boxPad });
+    doc.fillColor('#000000');
+    summaryY += boxH + 8;
   }
 
   const paymentBlockY = summaryY;

@@ -136,6 +136,16 @@ test('hire desk reads maintenance history by plate, ignoring spaces and case', a
   assert.deepEqual(brakes.work, ['Brake pads']);
 });
 
+test('a job counts as out of the workshop from the day the car was released, not the later "completed" day', async () => {
+  const car = db.prepare(`INSERT INTO vehicles (customer_id, registration, make, model) VALUES (1, 'KCC 300C', 'Toyota', 'Axio')`).run();
+  db.prepare(
+    `INSERT INTO jobs (job_number, vehicle_id, customer_id, status, description, created_at, vehicle_released_at, completed_at)
+     VALUES ('J300', ?, 1, 'completed', 'Clutch', '2026-03-02 08:00:00', '2026-03-04 15:00:00', '2026-03-20 10:00:00')`,
+  ).run(car.lastInsertRowid);
+  const { body } = await get('/api/fleet/maintenance?registration=KCC300C', fleetKey);
+  assert.equal(body.jobs[0].date_out, '2026-03-04 15:00:00');
+});
+
 test('a private plate and an unknown plate both look the same', async () => {
   const privateCar = await get('/api/fleet/maintenance?registration=KAA%20111A', fleetKey);
   const missing = await get('/api/fleet/maintenance?registration=KZZ999Z', fleetKey);

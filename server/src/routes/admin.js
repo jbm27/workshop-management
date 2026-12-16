@@ -623,8 +623,10 @@ adminRouter.delete('/team-stats/errors/:errorId', requireAdminPermission('can_ma
 adminRouter.get('/team-stats/parts-board', requireAdminPermission('can_view_statistics_reports'), (req, res) => {
   const jobs = db
     .prepare(
-      `SELECT j.id, j.job_number, j.created_at, v.registration, v.make, v.model
+      `SELECT j.id, j.job_number, j.created_at, v.registration, v.make, v.model,
+              c.name AS customer_name, c.company_name AS customer_company
        FROM jobs j JOIN vehicles v ON v.id = j.vehicle_id
+       LEFT JOIN customers c ON c.id = COALESCE(j.customer_id, v.customer_id)
        WHERE j.status = 'in_progress' ORDER BY j.created_at ASC, j.id ASC`,
     )
     .all();
@@ -648,6 +650,8 @@ adminRouter.get('/team-stats/parts-board', requireAdminPermission('can_view_stat
       registration: j.registration,
       make: j.make,
       model: j.model,
+      customer_name: j.customer_name || null,
+      customer_company: j.customer_company || null,
       created_at: j.created_at,
       parts,
       tasks: tasks.all(j.id),

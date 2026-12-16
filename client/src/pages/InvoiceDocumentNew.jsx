@@ -5,6 +5,7 @@ import CustomerSearchInput from '../components/CustomerSearchInput';
 import VehicleSearchInput from '../components/VehicleSearchInput';
 import InvoiceLineVatSelect from '../components/InvoiceLineVatSelect';
 import StockItemSearchInput from '../components/StockItemSearchInput';
+import PartPriceSuggestions, { estimateNote } from '../components/PartPriceSuggestions';
 import {
   defaultInvoiceLineVatFields,
   invoiceLineNet,
@@ -104,6 +105,12 @@ export default function InvoiceDocumentNew() {
   const isQuote = type === 'quote';
   const isNewCustomer = customerId === ADD_NEW;
   const isNewVehicle = vehicleId === ADD_NEW;
+  // Car for the "Past prices" finder: the picked vehicle, or the one being added.
+  const finderVehicle = isNewVehicle
+    ? { make: newVehicle.make, model: newVehicle.model }
+    : pickedVehicle
+      ? { make: pickedVehicle.make, model: pickedVehicle.model }
+      : null;
   const hasExistingCustomer = Boolean(customerId) && !isNewCustomer;
 
   const lineDragDisabled = !!editingItemId || addItem || addHeader;
@@ -141,6 +148,9 @@ export default function InvoiceDocumentNew() {
       subtext: String(fd.get('subtext') || '').trim(),
       discount_percent: Number(fd.get('discount_percent')) || 0,
       ...vatModeFromLine({ vat_rate: vat.vat_rate, vat_exempt: vat.vat_exempt ? 1 : 0 }),
+      price_estimated: isQuote && lineDraft.estimated ? 1 : 0,
+      price_estimate_note: isQuote && lineDraft.estimated && lineDraft.estimate ? estimateNote(lineDraft.estimate) : null,
+      used_price: isQuote && Number(lineDraft.usedPrice) > 0 ? Number(lineDraft.usedPrice) : null,
     });
   };
 
@@ -281,6 +291,9 @@ export default function InvoiceDocumentNew() {
           discount_percent: Number(it.discount_percent) || 0,
           vat_rate: vat.vat_rate,
           vat_exempt: vat.vat_exempt,
+          price_estimated: isQuote && it.price_estimated ? 1 : undefined,
+          price_estimate_note: isQuote && it.price_estimated ? it.price_estimate_note || undefined : undefined,
+          used_price: isQuote && Number(it.used_price) > 0 ? Number(it.used_price) : undefined,
         };
       })
       .filter(Boolean);
@@ -647,6 +660,39 @@ export default function InvoiceDocumentNew() {
               </div>
             </div>
             <InvoiceLineSubtextField />
+            {isQuote && (
+              <>
+                <PartPriceSuggestions
+                  query={lineDraft.query}
+                  vehicle={finderVehicle}
+                  disabled={!!lineDraft.stockItemId}
+                  picked={lineDraft.estimated ? lineDraft.estimate : null}
+                  onPick={(o) => setLineDraft((d) => ({ ...d, unitPrice: String(o.price), estimate: o, estimated: true }))}
+                  onPickUsed={(o) => setLineDraft((d) => ({ ...d, usedPrice: String(o.price) }))}
+                />
+                <label className="pp-est-row">
+                  <input
+                    type="checkbox"
+                    checked={!!lineDraft.estimated}
+                    onChange={(e) => setLineDraft((d) => ({ ...d, estimated: e.target.checked }))}
+                  />
+                  Estimated price: show it as (est.) with the “rough guide price” note on the quote
+                </label>
+                <label className="pp-est-row">
+                  Second-hand option (optional, ex VAT each):
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    style={{ width: '9rem' }}
+                    value={lineDraft.usedPrice || ''}
+                    onChange={(e) => setLineDraft((d) => ({ ...d, usedPrice: e.target.value }))}
+                    placeholder="e.g. 6000"
+                  />
+                  <span style={{ color: 'var(--text-muted)' }}>the customer can choose new or second-hand</span>
+                </label>
+              </>
+            )}
           </form>
         )}
         {addHeader && (
@@ -853,6 +899,14 @@ export default function InvoiceDocumentNew() {
                     />
                     <td>
                       {labour ? <span style={{ fontWeight: 600 }}>Labour</span> : it.description}
+                      {isQuote && !labour && it.price_estimated ? (
+                        <span className="est-tag" title={it.price_estimate_note || 'Estimated from past prices'}>
+                          Est.
+                        </span>
+                      ) : null}
+                      {isQuote && !labour && Number(it.used_price) > 0 ? (
+                        <span className="used-tag">2nd-hand option KES {Math.round(Number(it.used_price)).toLocaleString()}</span>
+                      ) : null}
                       <InvoiceLineSubtextView subtext={it.subtext} />
                     </td>
                     <td>{labour ? 1 : it.quantity}</td>

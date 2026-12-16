@@ -503,6 +503,10 @@ function migrate(db) {
     if (!jobCols.includes('order_number')) {
       db.run('ALTER TABLE jobs ADD COLUMN order_number TEXT');
     }
+    // Customer follow-up after the car has gone home (dashboard list): when, who, and a short note.
+    for (const col of ['followed_up_at', 'followed_up_by', 'follow_up_note']) {
+      if (!jobCols.includes(col)) db.run(`ALTER TABLE jobs ADD COLUMN ${col} TEXT`);
+    }
   } catch (e) {
     if (!e.message?.includes('duplicate column')) throw e;
   }
@@ -574,12 +578,28 @@ function migrate(db) {
       'moved_to_invoice_at',
       // Customer declined this quote item in the portal (they can change their mind later)
       'declined_at',
+      // Quote line priced from what we charged last time (an estimate, not a supplier quote): where it came from
+      'price_estimate_note',
     ]) {
       if (iiCols.length && !iiCols.includes(col)) {
         db.run(`ALTER TABLE invoice_items ADD COLUMN ${col} TEXT`);
       }
     }
     // Invoice line → the approved quote line it came from (null for items typed straight onto the invoice).
+    // Second-hand option on a quote line: used_price (ex VAT), new_price (the new price, kept so the customer
+    // can switch back) and part_condition ('new' | 'used'), which the customer chooses in the portal.
+    for (const [col, type] of [['used_price', 'REAL'], ['new_price', 'REAL'], ['part_condition', "TEXT NOT NULL DEFAULT 'new'"]]) {
+      if (iiCols.length && !iiCols.includes(col)) db.run(`ALTER TABLE invoice_items ADD COLUMN ${col} ${type}`);
+    }
+    // Customer asked for a second-hand part from the portal (used_requested_at); staff either add a
+    // second-hand price (used_price) or mark that none is available (used_unavailable_at).
+    for (const col of ['used_requested_at', 'used_unavailable_at']) {
+      if (iiCols.length && !iiCols.includes(col)) db.run(`ALTER TABLE invoice_items ADD COLUMN ${col} TEXT`);
+    }
+    // 1 = the unit price is an estimate from past prices (shown as "(est.)" with a "prices may vary" note)
+    if (iiCols.length && !iiCols.includes('price_estimated')) {
+      db.run('ALTER TABLE invoice_items ADD COLUMN price_estimated INTEGER NOT NULL DEFAULT 0');
+    }
     if (iiCols.length && !iiCols.includes('quote_item_id')) {
       db.run('ALTER TABLE invoice_items ADD COLUMN quote_item_id INTEGER');
     }

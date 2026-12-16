@@ -1,10 +1,11 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
+import { secondHandEligible, roughSecondHandPrice } from '../utils/partPriceText';
 import { Routes, Route, useParams, Link } from 'react-router-dom';
 import { api } from '../api';
 import { testDriveComputedRows, handoverComputed, formatKmDelta } from '../utils/jobMileageFuel';
 import { enrichItemsWithSectionTotals, isHeaderLine } from '../utils/invoiceLineSections';
 import { partCanBeFitted, partFlagOn, visiblePartRows } from '../utils/portalJobProgress';
-import { invoiceLineNet, computeInvoiceTotalsFromLines } from '../utils/invoiceLineVat';
+import { invoiceLineNet } from '../utils/invoiceLineVat';
 import InvoiceTotalsSummary from '../components/InvoiceTotalsSummary';
 import { InvoiceLineSubtextView } from '../components/InvoiceLineSubtext';
 import { InvoiceLineDiscountView } from '../components/InvoiceLineDiscount';
@@ -116,8 +117,7 @@ function PaymentDetails({ details, balance, reference }) {
  * Payments section for an invoice: "Paid in full" once settled; otherwise how to pay (M-Pesa till /
  * bank), a form for the M-Pesa confirmation code, the codes waiting for us to confirm, and the history.
  */
-function PortalPaySection({ token, invoice, details, onSubmitted, compact = false }) {
-  const [showBank, setShowBank] = useState(false);
+function PortalPaySection({ token, invoice, details, onSubmitted }) {
   const balance = Number(invoice?.balance) || 0;
   const claims = invoice?.payment_claims || [];
   const pending = claims.filter((c) => c.status === 'pending');
@@ -170,7 +170,7 @@ function PortalPaySection({ token, invoice, details, onSubmitted, compact = fals
         </div>
       ) : (
         <>
-          {!compact && (<div className="cf-pay-summary">
+          <div className="cf-pay-summary">
             <div>
               <span className="cf-muted">Total</span>
               <strong>{kes(invoice.total)}</strong>
@@ -183,7 +183,7 @@ function PortalPaySection({ token, invoice, details, onSubmitted, compact = fals
               <span className="cf-muted">Balance due</span>
               <strong>{kes(balance)}</strong>
             </div>
-          </div>)}
+          </div>
           {details?.mpesa_till && (
             <div className="cf-pay cf-mpesa">
               <div className="cf-pay-title">Pay with M-Pesa · Buy Goods and Services</div>
@@ -236,18 +236,7 @@ function PortalPaySection({ token, invoice, details, onSubmitted, compact = fals
               )}
             </div>
           )}
-          {compact ? (
-            <>
-              <button type="button" className="wc-deposit" onClick={() => setShowBank((v) => !v)} aria-expanded={showBank}>
-                {showBank ? 'Hide bank details' : 'Pay by bank transfer instead'}
-              </button>
-              {showBank && (
-                <PaymentDetails details={details ? { ...details, mpesa_till: null } : null} balance={balance} reference={invoice.invoice_number} />
-              )}
-            </>
-          ) : (
-            <PaymentDetails details={details ? { ...details, mpesa_till: null } : null} balance={balance} reference={invoice.invoice_number} />
-          )}
+          <PaymentDetails details={details ? { ...details, mpesa_till: null } : null} balance={balance} reference={invoice.invoice_number} />
         </>
       )}
 
@@ -438,297 +427,7 @@ function PortalTipSection({ token, job, till, onSent }) {
   );
 }
 
-/** Small "Invoice" line on the job page: number, total and the PDF download (or when it'll be available). */
-function InvoiceDownloadCard({ job, token }) {
-  const inv = job.invoice;
-  if (!inv || job.is_goodwill) return null;
-  return (
-    <section className="card inv-mini">
-      <div>
-        <div className="inv-mini-title">Invoice {inv.invoice_number}</div>
-        <div className="cf-muted">
-          {kes(inv.total)} inc VAT
-          {Number(inv.balance) > 0 ? ` · balance ${kes(inv.balance)}` : Number(inv.total) > 0 ? ' · paid ✓' : ''}
-        </div>
-      </div>
-      <PdfLink token={token} doc={inv} label="Download PDF" />
-    </section>
-  );
-}
-
-/* ---------- Job page: "How it's going" + "Work & costs" ---------- */
-
 const normDesc = (v) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
-const isReleasedStatus = (st) => st === 'vehicle_released' || st === 'completed';
-
-/** Progress bar with the job's tasks inside it (replaces the separate Tasks section). */
-function HowItsGoing({ job }) {
-  const tasks = job.tasks || [];
-  const summary = jobProgressSummary(job.invoice?.items, tasks, !!job.vehicle_tested_at);
-  if (!summary && !tasks.length) return null;
-  const done = isReleasedStatus(job.status);
-  const percent = summary?.percent ?? 0;
-  const tasksDone = tasks.filter(isTaskCompleted).length;
-  const bits = [];
-  if (summary?.lines) bits.push(`${summary.complete} of ${summary.lines} item${summary.lines === 1 ? '' : 's'} done`);
-  bits.push(job.vehicle_tested_at ? `tested ${formatPortalDate(job.vehicle_tested_at)} ✓` : 'not yet tested');
-  return (
-    <section className="card wc-card">
-      <div className="wc-h">
-        <h2>{done ? 'How it went' : "How it's going"}</h2>
-        {tasks.length > 0 && (
-          <span className="cf-muted">
-            {tasksDone} of {tasks.length} task{tasks.length === 1 ? '' : 's'} done
-          </span>
-        )}
-      </div>
-      <div className="wc-bar">
-        <span style={{ width: `${percent}%`, background: percent >= 100 ? '#16a34a' : undefined }} />
-      </div>
-      <div className="cf-muted wc-bar-sub">
-        {percent}% · {bits.join(' · ')}
-      </div>
-      {tasks.length > 0 && (
-        <ul className="wc-tasks">
-          {tasks.map((t) => {
-            const d = isTaskCompleted(t);
-            return (
-              <li key={t.id} className={d ? 'done' : undefined}>
-                <span className="wc-tick" aria-hidden="true">{d ? '✓' : ''}</span>
-                {t.description}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-/** Where an approved / workshop line is up to, in one short label. */
-function lineStatusPill(item) {
-  const st = item?.progress?.stages;
-  if (!st) return null;
-  if (st.fitted?.done) return <span className="wc-pill f">✓ Fitted</span>;
-  if (st.received?.done) return <span className="wc-pill r">Parts arrived · fitting</span>;
-  if (st.lpo_issued?.done) return <span className="wc-pill w">Waiting for parts</span>;
-  return <span className="wc-pill x">To do</span>;
-}
-
-/**
- * One list of the work and one total, instead of separate Quote / Invoice / Payments sections.
- * While the car is in: needs approval / approved, being done / added by the workshop / declined, with
- * "Total so far". Once it's released: the final invoice with PDF and M-Pesa payment.
- */
-function WorkAndCosts({ job, token, allowApprove, onToggleApprove, onApproveAll, paymentDetails, onPaid }) {
-  const [showDeposit, setShowDeposit] = useState(false);
-  const quote = job.quote;
-  const invoice = job.invoice;
-  if (!quote && !invoice) return null;
-  const released = isReleasedStatus(job.status);
-  const qLines = (quote?.items || []).filter((i) => !isHeaderLine(i));
-  const invLines = (invoice?.items || []).filter((i) => !isHeaderLine(i));
-  const pending = qLines.filter((q) => !isLabourLine(q) && !isQuoteLineApproved(q) && !isQuoteLineDeclined(q));
-  const declined = qLines.filter((q) => !isLabourLine(q) && isQuoteLineDeclined(q) && !isQuoteLineApproved(q));
-  const quoteDescs = new Set(qLines.map((q) => normDesc(q.description)));
-  const linkedQuoteIds = new Set(invLines.map((i) => i.quote_item_id).filter((v) => v != null).map(Number));
-  const fromQuote = (i) => i.quote_item_id != null || quoteDescs.has(normDesc(i.description));
-  const onInvoiceDescs = new Set(invLines.map((i) => normDesc(i.description)));
-  const approvedNotYetOnInvoice = qLines.filter(
-    (q) =>
-      isQuoteLineApproved(q) &&
-      (invoice ? !linkedQuoteIds.has(Number(q.id)) && !onInvoiceDescs.has(normDesc(q.description)) && !(isLabourLine(q)) : true),
-  );
-  const approvedRows = [...invLines.filter((i) => isLabourLine(i) || fromQuote(i)), ...approvedNotYetOnInvoice];
-  const notYetIds = new Set(approvedNotYetOnInvoice.map((q) => q.id));
-  const workshopRows = invLines.filter((i) => !isLabourLine(i) && !fromQuote(i));
-  const totals = invoice
-    ? { total: Number(invoice.total) || 0, tax: Number(invoice.tax_amount) || 0 }
-    : (() => {
-        const t = computeInvoiceTotalsFromLines(approvedRows);
-        return { total: Number(t.total) || 0, tax: Number(t.tax_amount ?? t.tax) || 0 };
-      })();
-  const pendingTotal = Number(computeInvoiceTotalsFromLines(pending).total) || 0;
-  const balance = Number(invoice?.balance) || 0;
-
-  const row = (it, extra) => (
-    <div key={`${it.invoice_id || 'q'}-${it.id}`} className={`wc-row${extra?.declined ? ' dec' : ''}`}>
-      <div>
-        <div className="wc-n">{isLabourLine(it) ? 'Labour' : it.description}</div>
-        <div className="wc-s wc-qty">{portalLineQtyPriceLabel(it)}</div>
-        {it.subtext && !isLabourLine(it) ? <div className="wc-s">{it.subtext}</div> : null}
-        {extra?.sub ? <div className="wc-s">{extra.sub}</div> : null}
-        {extra?.pill}
-      </div>
-      <div className="wc-p">{kes(invoiceLineNet(it))}</div>
-      {extra?.buttons ? <div className="wc-btns">{extra.buttons}</div> : null}
-    </div>
-  );
-  const approveBtn = (it, label = 'Approve') => (
-    <button
-      type="button"
-      className="btn primary cf-btn-sm"
-      onClick={() => {
-        if (!window.confirm(`Approve "${it.description}"? Once approved it can't be changed here.`)) return;
-        onToggleApprove(quote.id, it.id, true);
-      }}
-    >
-      {label}
-    </button>
-  );
-
-  /* ----- Once the car is ready: the final invoice ----- */
-  if (released) {
-    const notIncluded = [...pending, ...declined].map((q) => q.description);
-    return (
-      <section className="card wc-card" id="portal-quote">
-        <div className="wc-h">
-          <h2>Your invoice</h2>
-        </div>
-        {invoice ? (
-          <>
-            <div className="cf-muted">{invoice.invoice_number} · prices ex VAT</div>
-            {invLines.map((it) => row(it, { sub: !isLabourLine(it) && !fromQuote(it) ? 'Added by the workshop' : null }))}
-            <div className="wc-tot">
-              <span>
-                Total <span className="cf-muted">(includes VAT {kes(totals.tax)})</span>
-              </span>
-              <b>{kes(totals.total)}</b>
-            </div>
-            {balance > 0 && (
-              <p className="wc-balance">
-                {Number(invoice.amount_paid) > 0 ? <>Paid {kes(invoice.amount_paid)} · </> : null}
-                <b>Balance to pay {kes(balance)}</b>
-              </p>
-            )}
-            {notIncluded.length > 0 && (
-              <p className="wc-note">Not included: {notIncluded.join(', ')} (you didn't approve {notIncluded.length === 1 ? 'it' : 'them'}).</p>
-            )}
-            <div className="wc-pay">
-              <PortalPaySection token={token} invoice={invoice} details={paymentDetails} onSubmitted={onPaid} compact />
-            </div>
-          </>
-        ) : (
-          <p className="cf-muted">Your invoice is being prepared.</p>
-        )}
-      </section>
-    );
-  }
-
-  /* ----- While the car is in ----- */
-  return (
-    <section className="card wc-card" id="portal-quote">
-      <div className="wc-h">
-        <h2>Work &amp; costs</h2>
-        <span className="cf-muted">prices ex VAT</span>
-      </div>
-
-      {allowApprove && pending.length > 0 && (
-        <div className="wc-grp need">
-          <div className="wc-grp-h">⚠ Needs your approval ({pending.length})</div>
-          {pending.map((it) =>
-            row(it, {
-              buttons: (
-                <>
-                  {approveBtn(it)}
-                  <button
-                    type="button"
-                    className="btn cf-btn-sm cf-decline-btn"
-                    onClick={() => {
-                      if (!window.confirm(`Decline "${it.description}"? We won't go ahead with it. You can change your mind later.`)) return;
-                      onToggleApprove(quote.id, it.id, false);
-                    }}
-                  >
-                    Decline
-                  </button>
-                </>
-              ),
-            }),
-          )}
-          {pending.length >= 2 && (
-            <button
-              type="button"
-              className="btn primary"
-              style={{ marginTop: '0.5rem' }}
-              onClick={() => {
-                if (!window.confirm(`Approve all ${pending.length} items? Once approved they can't be changed here.`)) return;
-                onApproveAll(quote.id);
-              }}
-            >
-              Approve all {pending.length}
-            </button>
-          )}
-        </div>
-      )}
-
-      {approvedRows.length > 0 && (
-        <div className="wc-grp">
-          <div className="wc-grp-h">Approved · being done ({approvedRows.length})</div>
-          {approvedRows.map((it) =>
-            row(it, {
-              pill: isLabourLine(it) ? null : notYetIds.has(it.id) ? <span className="wc-pill x">Approved</span> : lineStatusPill(it),
-            }),
-          )}
-        </div>
-      )}
-
-      {workshopRows.length > 0 && (
-        <div className="wc-grp">
-          <div className="wc-grp-h">Added by the workshop ({workshopRows.length})</div>
-          {workshopRows.map((it) => row(it, { sub: 'Small item added while working on your car', pill: lineStatusPill(it) }))}
-        </div>
-      )}
-
-      {declined.length > 0 && (
-        <div className="wc-grp">
-          <div className="wc-grp-h">You declined ({declined.length})</div>
-          {declined.map((it) =>
-            row(it, {
-              declined: true,
-              sub: allowApprove ? 'You can still approve it' : null,
-              buttons: allowApprove ? approveBtn(it, 'Approve after all') : null,
-            }),
-          )}
-        </div>
-      )}
-
-      {approvedRows.length === 0 && workshopRows.length === 0 && pending.length === 0 && (
-        <p className="cf-muted">We're preparing the list of work. It will appear here.</p>
-      )}
-
-      <div className="wc-tot">
-        <span>
-          Total so far <span className="cf-muted">inc VAT</span>
-        </span>
-        <b>{kes(totals.total)}</b>
-      </div>
-      {allowApprove && pending.length > 0 && (
-        <p className="wc-note">
-          If you approve the {pending.length === 1 ? 'item' : `${pending.length} items`} above, the total becomes{' '}
-          <b>{kes(totals.total + pendingTotal)}</b>. Your final invoice appears here when the car is ready.
-        </p>
-      )}
-      {invoice && Number(invoice.amount_paid) > 0 && (
-        <p className="wc-note">
-          Paid so far {kes(invoice.amount_paid)}
-          {balance > 0 ? ` · balance ${kes(balance)}` : ''}
-        </p>
-      )}
-      {invoice && balance > 0 && (
-        <>
-          <button type="button" className="wc-deposit" onClick={() => setShowDeposit((v) => !v)} aria-expanded={showDeposit}>
-            {showDeposit ? 'Hide payment details' : 'Pay a deposit by M-Pesa'}
-          </button>
-          {showDeposit && (
-            <div className="wc-pay">
-              <PortalPaySection token={token} invoice={invoice} details={paymentDetails} onSubmitted={onPaid} compact />
-            </div>
-          )}
-        </>
-      )}
-    </section>
-  );
-}
 
 /** Short meta line for the Payments drop-down header. */
 function paymentsMeta(invoice) {
@@ -850,14 +549,36 @@ function isQuoteLineDeclined(line) {
 }
 
 /** Quote items the customer hasn't decided on yet (headers, the labour line and declined items don't count). */
-function quoteItemsAwaiting(quote) {
+/**
+ * True when the workshop has already put this quote line on the job invoice (staff can add an item
+ * before it's approved). It's then being done, so the customer isn't asked to approve it again.
+ * Matched the same way the server links them: by quote_item_id, or else by the same description.
+ */
+function quoteLineOnInvoice(line, invoice) {
+  const inv = (invoice?.items || []).filter((i) => !isHeaderLine(i));
+  if (inv.some((i) => i.quote_item_id != null && Number(i.quote_item_id) === Number(line.id))) return true;
+  const d = normDesc(line.description);
+  return !!d && inv.some((i) => normDesc(i.description) === d);
+}
+
+/** Quote lines still waiting for the customer's approval (not approved, declined or already on the invoice). */
+function quoteLinesAwaiting(quote, invoice = null) {
   return (quote?.items || []).filter(
-    (i) => !isHeaderLine(i) && !isLabourLine(i) && !isQuoteLineApproved(i) && !isQuoteLineDeclined(i),
-  ).length;
+    (i) =>
+      !isHeaderLine(i) &&
+      !isLabourLine(i) &&
+      !isQuoteLineApproved(i) &&
+      !isQuoteLineDeclined(i) &&
+      !quoteLineOnInvoice(i, invoice),
+  );
+}
+
+function quoteItemsAwaiting(quote, invoice = null) {
+  return quoteLinesAwaiting(quote, invoice).length;
 }
 
 function jobApprovalsNeeded(job) {
-  return QUOTE_APPROVAL_STATUSES.includes(job?.status) ? quoteItemsAwaiting(job?.quote) : 0;
+  return QUOTE_APPROVAL_STATUSES.includes(job?.status) ? quoteItemsAwaiting(job?.quote, job?.invoice) : 0;
 }
 
 /** Opens the quote drop-down and scrolls to it. */
@@ -996,8 +717,7 @@ function LiveCarCard({ job, till }) {
   const summary = jobProgressSummary(job.invoice?.items, job.tasks || [], !!job.vehicle_tested_at);
   const percent = summary?.percent ?? (released ? 100 : 0);
   const approvals = jobApprovalsNeeded(job);
-  const awaitingNames = (job.quote?.items || [])
-    .filter((i) => !isHeaderLine(i) && !isLabourLine(i) && !isQuoteLineApproved(i) && !isQuoteLineDeclined(i))
+  const awaitingNames = quoteLinesAwaiting(job.quote, job.invoice)
     .map((i) => i.description)
     .filter(Boolean);
   const balance = Number(job.invoice?.balance) || 0;
@@ -1448,6 +1168,32 @@ function PortalStandaloneDocument() {
     }
   };
 
+  const chooseCondition = async (quoteId, itemId, condition) => {
+    if (!token) return;
+    try {
+      setSaving(true);
+      await api.customerPortal.chooseCondition(token, quoteId, itemId, condition);
+      await reload();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const requestUsedPart = async (quoteId, itemId, requested) => {
+    if (!token) return;
+    try {
+      setSaving(true);
+      await api.customerPortal.requestUsedPart(token, quoteId, itemId, requested);
+      await reload();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const approveAllQuote = async (quoteId) => {
     if (!token) return;
     try {
@@ -1497,6 +1243,8 @@ function PortalStandaloneDocument() {
           quote={quote}
           allowApprove={allowQuoteApproval}
           onToggleApprove={toggleApprove}
+          onChooseCondition={chooseCondition}
+          onRequestUsed={requestUsedPart}
           onApproveAllQuote={approveAllQuote}
           token={token}
         />
@@ -1572,6 +1320,32 @@ function PortalJobDetail() {
     }
   };
 
+  const chooseCondition = async (quoteId, itemId, condition) => {
+    if (!token) return;
+    try {
+      setSaving(true);
+      await api.customerPortal.chooseCondition(token, quoteId, itemId, condition);
+      await reload();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const requestUsedPart = async (quoteId, itemId, requested) => {
+    if (!token) return;
+    try {
+      setSaving(true);
+      await api.customerPortal.requestUsedPart(token, quoteId, itemId, requested);
+      await reload();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const approveAllQuote = async (quoteId) => {
     if (!token) return;
     try {
@@ -1610,7 +1384,7 @@ function PortalJobDetail() {
   return (
     <div className="customer-portal cf-compact">
       <Link to={`/portal/${encodeURIComponent(token)}`} className="cf-back">
-        ← All my vehicles
+        ← All jobs
       </Link>
       <div className="cf-eyebrow">
         {job.is_goodwill ? 'Goodwill visit' : 'Workshop job'} · {jobStatusLabel(job.status)}
@@ -1653,22 +1427,93 @@ function PortalJobDetail() {
       {job.status === 'vehicle_released' && <CollectionBanner job={job} />}
       {(job.status === 'in_progress' || job.status === 'pending') && <InProgressStrip job={job} />}
 
+      {allowQuoteApproval && <ApprovalNotice count={quoteItemsAwaiting(job.quote, job.invoice)} />}
 
-      <HowItsGoing job={job} />
+      <JobProgressBar items={job.invoice?.items} tasks={tasks} vehicleTested={!!job.vehicle_tested_at} />
 
-      {!job.is_goodwill && (
-        <WorkAndCosts
-          job={job}
-          token={token}
+      {tasks.length > 0 && (
+        <Collapsible title="Tasks" meta={`${tasksDone} of ${tasks.length} done`}>
+          <ul className="cf-task-list">
+            {tasks.map((t) => {
+              const done = isTaskCompleted(t);
+              return (
+                <li key={t.id} className={done ? 'done' : undefined}>
+                  <span className="cf-task-tick" aria-hidden="true">{done ? '✓' : ''}</span>
+                  <span>{t.description}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </Collapsible>
+      )}
+
+      {job.quote && (
+        <QuoteSection
+          quote={job.quote}
+          invoice={job.invoice}
           allowApprove={allowQuoteApproval}
           onToggleApprove={toggleApprove}
-          onApproveAll={approveAllQuote}
-          paymentDetails={payload.payment_details}
-          onPaid={reload}
+          onChooseCondition={chooseCondition}
+          onRequestUsed={requestUsedPart}
+          onApproveAllQuote={approveAllQuote}
+          showVehicleTested
+          vehicleTestedAt={job.vehicle_tested_at}
+          token={token}
         />
       )}
 
-      <InvoiceDownloadCard job={job} token={token} />
+      {!job.is_goodwill && (
+      <Collapsible
+        title="Invoice"
+        meta={
+          job.invoice
+            ? [
+                job.invoice.invoice_number,
+                kes(job.invoice.total),
+                Number(job.invoice.balance) > 0 ? `${kes(job.invoice.balance)} due` : 'Paid',
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            : 'Not issued yet'
+        }
+      >
+        {!job.invoice && (
+          <p className="empty cf-empty-sm">No invoice yet. Items you approve on the quote will appear here.</p>
+        )}
+        {job.invoice && (
+          <>
+            <div className="cf-doc-bar">
+              <span className="cf-muted">
+                <strong>{job.invoice.invoice_number}</strong>
+                {job.invoice.status ? ` · ${job.invoice.status}` : ''} · open a line's progress to see each step
+              </span>
+              <PdfLink token={token} doc={job.invoice} />
+            </div>
+            <PortalLineItemsTable items={job.invoice.items} showPartProgress />
+            <PortalDocumentTotals doc={job.invoice} />
+            {job.vehicle_tested_at && (
+              <VehicleTestedTick id={`portal-invoice-vehicle-tested-${job.id}`} at={job.vehicle_tested_at} />
+            )}
+            {Number(job.invoice.balance) > 0 && (
+              <button type="button" className="cf-pay-pointer" onClick={() => openSection('portal-payments')}>
+                Balance {kes(job.invoice.balance)} · how to pay by M-Pesa ↓
+              </button>
+            )}
+          </>
+        )}
+      </Collapsible>
+      )}
+
+      {job.invoice && (
+        <Collapsible
+          title="Payments"
+          id="portal-payments"
+          meta={paymentsMeta(job.invoice)}
+          defaultOpen={job.status === 'vehicle_released' && Number(job.invoice.balance) > 0}
+        >
+          <PortalPaySection token={token} invoice={job.invoice} details={payload.payment_details} onSubmitted={reload} />
+        </Collapsible>
+      )}
 
       <PortalTipSection token={token} job={job} till={payload.payment_details?.mpesa_till} onSent={reload} />
 
@@ -1844,9 +1689,128 @@ function PortalDocumentTotals({ doc }) {
   );
 }
 
-function QuoteSection({ quote, allowApprove, onToggleApprove, onApproveAllQuote, showVehicleTested = false, vehicleTestedAt = null, token = null }) {
-  // The labour line isn't approved item by item, so it isn't counted as waiting for approval.
-  const quotePendingCount = quoteItemsAwaiting(quote);
+/** Always at the top of a quote: the prices are a rough guide and can go up or down. */
+function QuotePriceNotice({ hasEstimates }) {
+  return (
+    <div className="cf-est-note" role="note">
+      <strong>⚠ This quote is a rough guide price</strong>
+      <span>
+        It is not a final bill. Part prices are confirmed with our suppliers once the parts are located, so the final
+        price of an item may be higher or lower than shown here.
+        {hasEstimates
+          ? ' Items marked (est.) are priced from what we recently charged for the same part on similar vehicles.'
+          : ''}{' '}
+        Second-hand prices shown as &ldquo;roughly&rdquo; are a guide until we find the part. Your final invoice shows the
+        confirmed prices.
+      </span>
+    </div>
+  );
+}
+
+/**
+ * New or second-hand: shown inside a quote item that offers a second-hand part. The customer picks one
+ * before approving; the item's price follows the choice.
+ */
+function UsedPartChoice({ item, canChoose, onChoose }) {
+  const newP = Number(item.new_price ?? item.unit_price) || 0;
+  const usedP = Number(item.used_price) || 0;
+  const qty = Number(item.quantity) || 1;
+  const saving = Math.max(0, newP - usedP) * qty;
+  const used = item.part_condition === 'used';
+  return (
+    <details className="cf-used" open={canChoose}>
+      <summary>{used ? 'Second-hand chosen' : 'New or second-hand?'}</summary>
+      <div className="cf-used-opts">
+        {[
+          { key: 'new', title: 'New', price: newP, sub: '' },
+          { key: 'used', title: 'Second-hand', price: usedP, sub: saving > 0 ? `saves ${kes(saving)}` : '' },
+        ].map((o) => {
+          const on = (o.key === 'used') === used;
+          return (
+            <button
+              key={o.key}
+              type="button"
+              className={`cf-used-opt${on ? ' on' : ''}`}
+              disabled={!canChoose || on}
+              onClick={() => onChoose?.(o.key)}
+            >
+              <span className="cf-used-radio" aria-hidden="true">{on ? '●' : '○'}</span>
+              <span>
+                <strong>{o.title}</strong> {kes(o.price)}
+                {qty !== 1 ? ' each' : ''}
+                {o.sub ? <span className="cf-used-sub">{o.sub}</span> : null}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="cf-used-warn">
+        ⚠ Second-hand is cheaper but may not last as long as new, and has a limited warranty.
+      </p>
+      {!canChoose && <p className="cf-used-sub">This item is already decided. Call or WhatsApp us to change it.</p>}
+    </details>
+  );
+}
+
+/**
+ * "Ask for a second-hand part" on a quote item that has no second-hand option yet, with a rough price.
+ * Once asked, we check and add the real second-hand price (then UsedPartChoice shows), or say there is none.
+ */
+function UsedPartRequest({ item, canRequest, onRequest }) {
+  if (!secondHandEligible(item)) return null;
+  const qty = Number(item.quantity) || 1;
+  // Past second-hand sales of this part (from the server) beat the general share of the new price.
+  const est = item.used_estimate;
+  const [lo, hi] = est ? [est.low, est.high] : roughSecondHandPrice(item.unit_price);
+  const each = qty !== 1 ? ' each' : '';
+  const roughText = lo === hi ? kes(lo) : `${kes(lo)}–${kes(hi).replace('KES ', '')}`;
+  const basis = est?.date
+    ? `based on the last second-hand one we supplied, ${new Date(`${String(est.date).slice(0, 10)}T00:00:00`).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}`
+    : 'a typical second-hand price for this part';
+  if (item.used_unavailable_at && canRequest) {
+    return <p className="cf-used-note">No second-hand part available for this one, sorry. The new part is quoted above.</p>;
+  }
+  if (item.used_requested_at && canRequest) {
+    return (
+      <div className="cf-used cf-used-asked">
+        <strong>✓ Second-hand part requested</strong>
+        <span className="cf-used-sub">
+          Roughly {roughText}
+          {each} ({basis}). We're checking availability and will put the real price here for you to choose.
+        </span>
+        <button type="button" className="cf-change" onClick={() => onRequest(false)}>
+          Cancel request
+        </button>
+      </div>
+    );
+  }
+  if (!canRequest) return null;
+  return (
+    <button
+      type="button"
+      className="cf-used-ask"
+      onClick={() => {
+        if (
+          !window.confirm(
+            `Ask us for a second-hand "${item.description}"?\n\nRoughly ${roughText}${each} (ex VAT, ${basis}), if we can find one. ` +
+              'Second-hand parts may not last as long as new and have a limited warranty.\n\nWe will check and put the real price on your quote.',
+          )
+        )
+          return;
+        onRequest(true);
+      }}
+    >
+      ♻ Request second-hand · roughly {roughText}
+      {each}
+      {est?.date && <span className="cf-used-basis">last supplied second-hand {new Date(`${String(est.date).slice(0, 10)}T00:00:00`).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}</span>}
+    </button>
+  );
+}
+
+function QuoteSection({ quote, invoice = null, allowApprove, onToggleApprove, onChooseCondition, onRequestUsed, onApproveAllQuote, showVehicleTested = false, vehicleTestedAt = null, token = null }) {
+  // The labour line isn't approved item by item, so it isn't counted as waiting for approval. Nor is an
+  // item the workshop already put on the invoice: it's being done, so it isn't asked about again.
+  const quotePendingCount = quoteItemsAwaiting(quote, invoice);
   const declinedCount = (quote?.items || []).filter((i) => !isHeaderLine(i) && isQuoteLineDeclined(i)).length;
   const needsApproval = quotePendingCount > 0 && allowApprove;
   const meta = [
@@ -1875,6 +1839,7 @@ function QuoteSection({ quote, allowApprove, onToggleApprove, onApproveAllQuote,
       meta={meta}
       defaultOpen={needsApproval}
     >
+      <QuotePriceNotice hasEstimates={(quote.items || []).some((i) => Number(i.price_estimated) === 1)} />
       {needsApproval && (
         <div className="cf-quote-bar">
           {needsApproval ? (
@@ -1945,6 +1910,10 @@ function QuoteSection({ quote, allowApprove, onToggleApprove, onApproveAllQuote,
                         ✓ Approved
                         {item.moved_to_invoice_at && <span className="cf-approved-sub">On invoice ↓</span>}
                       </span>
+                    ) : quoteLineOnInvoice(item, invoice) ? (
+                      <span className="cf-approved" title="The workshop has added this to your invoice">
+                        On invoice ↓
+                      </span>
                     ) : isQuoteLineDeclined(item) ? (
                       <span className="cf-declined">
                         ✕ Declined
@@ -1993,7 +1962,26 @@ function QuoteSection({ quote, allowApprove, onToggleApprove, onApproveAllQuote,
                   <td>
                     {item.description}
                     <div className="cf-line-unit-sm">{portalLineQtyPriceLabel(item)}</div>
+                    {Number(item.price_estimated) === 1 && (
+                      <span className="cf-est" title="Estimated price: may vary once our supplier confirms it">
+                        {' '}(est.) estimated price
+                      </span>
+                    )}
                     <InvoiceLineSubtextView subtext={item.subtext} />
+                    {Number(item.used_price) > 0 && !isLabourLine(item) && (
+                      <UsedPartChoice
+                        item={item}
+                        canChoose={!!allowApprove && !isQuoteLineApproved(item) && !!onChooseCondition}
+                        onChoose={(c) => onChooseCondition(quote.id, item.id, c)}
+                      />
+                    )}
+                    {!(Number(item.used_price) > 0) && (
+                      <UsedPartRequest
+                        item={item}
+                        canRequest={!!allowApprove && !isQuoteLineApproved(item) && !item.declined_at && !item.moved_to_invoice_at && !quoteLineOnInvoice(item, invoice) && !!onRequestUsed}
+                        onRequest={(requested) => onRequestUsed(quote.id, item.id, requested)}
+                      />
+                    )}
                   </td>
                   <td style={{ textAlign: 'right' }}>{qty}</td>
                   <td className="cf-col-unit" style={{ textAlign: 'right' }}>{kes(price)}</td>
@@ -2046,7 +2034,7 @@ function PortalMileageReadOnly({ job }) {
     .join(' · ');
 
   return (
-    <Collapsible title="Vehicle details" meta={meta || 'Mileage and fuel not recorded yet'}>
+    <Collapsible title="Mileage & fuel" meta={meta || 'Not recorded yet'}>
       <div>
         <div style={rowStyle}>
           <strong>Mileage in</strong>

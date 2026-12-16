@@ -186,6 +186,8 @@ export const api = {
     delete: (id) => api.delete(`/vehicles/${id}`),
   },
   jobs: {
+    followUps: () => api.get('/jobs/follow-ups'),
+    markFollowedUp: (id, body) => api.post(`/jobs/${id}/follow-up`, body || {}),
     list: (params) => {
       const sp = new URLSearchParams();
       if (params?.status) sp.set('status', params.status);
@@ -364,6 +366,14 @@ export const api = {
     addPayment: (id, data) => api.post(`/suppliers/${id}/payments`, data),
     deletePayment: (supplierId, paymentId) => api.delete(`/suppliers/${supplierId}/payments/${paymentId}`),
   },
+  partPrices: {
+    /** Past prices for a part ({ q, invoice_id | job_id | vehicle_id }), grouped by supplier. */
+    search: (params) => {
+      const sp = new URLSearchParams();
+      for (const [k, v] of Object.entries(params || {})) if (v != null && v !== '') sp.set(k, v);
+      return api.get(`/part-prices?${sp.toString()}`);
+    },
+  },
   stock: {
     list: (params) => {
       const sp = new URLSearchParams();
@@ -429,6 +439,12 @@ export const api = {
       `${API}/customer-portal/${encodeURIComponent(token)}/documents/${encodeURIComponent(invoiceId)}/pdf`,
     approveItem: (token, quoteId, itemId, approved) =>
       api.post(`/customer-portal/${encodeURIComponent(token)}/quotes/${quoteId}/items/${itemId}/approve`, { approved }),
+    /** Customer picks a new or second-hand part on a quote item that offers both. */
+    chooseCondition: (token, quoteId, itemId, condition) =>
+      api.post(`/customer-portal/${encodeURIComponent(token)}/quotes/${quoteId}/items/${itemId}/condition`, { condition }),
+    /** Customer asks for a second-hand part on a quote item (requested: false cancels the request). */
+    requestUsedPart: (token, quoteId, itemId, requested = true) =>
+      api.post(`/customer-portal/${encodeURIComponent(token)}/quotes/${quoteId}/items/${itemId}/used-request`, { requested }),
     approveAllQuote: (token, quoteId) =>
       api.post(`/customer-portal/${encodeURIComponent(token)}/quotes/${quoteId}/approve-all`, {}),
     submitPaymentClaim: (token, invoiceId, data) =>

@@ -125,7 +125,8 @@ fleetRouter.get('/maintenance', requireFleetAccess, (req, res) => {
         status: job.status,
         description: job.description || null,
         date_in: job.created_at,
-        date_out: job.completed_at || job.vehicle_released_at || null,
+        // The car left the workshop when it was released; "completed" can be days later (invoice paid).
+        date_out: job.vehicle_released_at || job.completed_at || null,
         odometer_in: job.odometer_in != null ? Number(job.odometer_in) : null,
         odometer_out: job.odometer_out != null ? Number(job.odometer_out) : null,
         work: workDescriptions(job.id),
@@ -134,4 +135,87 @@ fleetRouter.get('/maintenance', requireFleetAccess, (req, res) => {
       };
     }),
   });
+});
+
+/** Job statuses that free a hire car again (Homer, 14 Dec 2026: free once the vehicle is released, paid or not). */
+const FREE_STATUSES = ['vehicle_released', 'completed', 'cancelled'];
+const MAX_PLATES = 200;
+/** Readings above this are typos, not odometers. */
+const MAX_KM = 2000000;
+
+/** Every odometer reading the workshop has for these vehicles: check-in, check-out and test drives. */
+function odometerReadings(vehicleIds) {
+  if (!vehicleIds.length) return [];
+  const ph = vehicleIds.map(() => '?').join(',');
+  const rows = db
+    .prepare(
+      `SELECT j.vehicle_id, j.job_number, j.odometer_in AS km, j.created_at AS at, 'check-in' AS source
+         FROM jobs j WHERE j.vehicle_id IN (${ph}) AND j.odometer_in IS NOT NULL
+       UNION ALL
+       SELECT j.vehicle_id, j.job_number, j.odometer_out, COALESCE(j.vehicle_released_at, j.completed_at, j.updated_at), 'check-out'
+         FROM jobs j WHERE j.vehicle_id IN (${ph}) AND j.odometer_out IS NOT NULL
+       UNION ALL
+       SELECT j.vehicle_id, j.job_number, t.odometer, t.created_at, 'test drive'
+         FROM job_test_drives t JOIN jobs j ON j.id = t.job_id WHERE j.vehicle_id IN (${ph})`,
+    )
+    .all(...vehicleIds, ...vehicleIds, ...vehicleIds);
+  return rows.filter((r) => Number(r.km) > 0 && Number(r.km) < MAX_KM);
+}
+
+/**
+ * Status of hire cars for the hire site (read-only, hire-desk key):
+ *  - in_workshop: the car has a job card that is still open (not released, completed or cancelled), so it must
+ *    not be hired;
+ *  - odometer: the highest reading the workshop has (test drives, check-in, check-out), with when and where from.
+ * ?plates=KCH310S,KCE254P (the hire site's own list, which is the master list): those plates, whoever the workshop
+ * has them under. Without plates: every car of the fleet customers (HIRE_FLEET_CUSTOMER_IDS).
+ * One entry per number plate.
+ */
+fleetRouter.get('/status', requireFleetAccess, (req, res) => {
+  const rawPlates = Array.isArray(req.query.plates) ? req.query.plates.join(',') : String(req.query.plates || '');
+  const wanted = new Set(rawPlates.split(',').map(normaliseRegistration).filter(Boolean));
+  if (wanted.size > MAX_PLATES) return res.status(400).json({ error: `At most ${MAX_PLATES} plates` });
+  const { customerIds } = fleetConfig();
+  const candidates = wanted.size
+    ? db
+        .prepare('SELECT id, registration FROM vehicles WHERE registration IS NOT NULL')
+        .all()
+        .filter((v) => wanted.has(normaliseRegistration(v.registration)))
+    : fleetVehicles(customerIds);
+  const byPlate = new Map();
+  for (const v of candidates) {
+    const plate = normaliseRegistration(v.registration);
+    if (!plate) continue;
+    const entry = byPlate.get(plate) || { registration: v.registration, ids: [] };
+    entry.ids.push(v.id);
+    byPlate.set(plate, entry);
+  }
+  const allIds = [...byPlate.values()].flatMap((e) => e.ids);
+  const ph = allIds.map(() => '?').join(',');
+  const openJobs = allIds.length
+    ? db
+        .prepare(
+          `SELECT vehicle_id, job_number, COALESCE(status, 'in_progress') AS status, created_at, due_date
+           FROM jobs WHERE vehicle_id IN (${ph}) AND COALESCE(status, 'in_progress') NOT IN (${FREE_STATUSES.map(() => '?').join(',')})
+           ORDER BY created_at ASC, id ASC`,
+        )
+        .all(...allIds, ...FREE_STATUSES)
+    : [];
+  const readings = odometerReadings(allIds);
+
+  const vehicles = [...byPlate.entries()].map(([plate, e]) => {
+    const ids = new Set(e.ids);
+    const jobs = openJobs.filter((j) => ids.has(j.vehicle_id));
+    const best = readings
+      .filter((r) => ids.has(r.vehicle_id))
+      .sort((a, b) => Number(b.km) - Number(a.km) || String(b.at).localeCompare(String(a.at)))[0];
+    return {
+      registration: e.registration,
+      plate,
+      in_workshop: jobs.length > 0,
+      jobs: jobs.map((j) => ({ job_number: j.job_number, status: j.status, since: j.created_at, due_date: j.due_date || null })),
+      odometer: best ? { km: Number(best.km), at: best.at || null, source: best.source, job_number: best.job_number } : null,
+    };
+  });
+  res.json({ generated_at: new Date().toISOString(), vehicles });
 });

@@ -57,8 +57,8 @@ export function moveApprovedQuoteLinesToInvoice(jobId) {
     INSERT INTO invoice_items (
       invoice_id, description, quantity, unit_price, purchase_price, type, stock_item_id,
       vat_rate, vat_exempt, sort_order, subtext, discount_percent,
-      approved, approved_at, quote_item_id
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, COALESCE(?, datetime('now')), ?)
+      approved, approved_at, quote_item_id, part_condition
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, COALESCE(?, datetime('now')), ?, ?)
   `);
   const linkExisting = db.prepare(
     "UPDATE invoice_items SET quote_item_id = ?, approved = 1, approved_at = COALESCE(?, datetime('now')) WHERE id = ?",
@@ -77,7 +77,10 @@ export function moveApprovedQuoteLinesToInvoice(jobId) {
       const lineType = stockId ? 'part' : String(line.type || 'other') === 'part' ? 'other' : line.type || 'other';
       insert.run(
         invoice.id,
-        line.description,
+        // The customer chose the second-hand part: say so on the invoice.
+        line.part_condition === 'used' && !/second.?hand|2nd.?hand/i.test(line.description)
+          ? `${line.description} (second-hand)`
+          : line.description,
         line.quantity ?? 1,
         line.unit_price ?? 0,
         cost,
@@ -90,6 +93,7 @@ export function moveApprovedQuoteLinesToInvoice(jobId) {
         line.discount_percent || 0,
         line.approved_at || null,
         line.id,
+        line.part_condition === 'used' ? 'used' : 'new',
       );
     }
     markMoved.run(line.id);
