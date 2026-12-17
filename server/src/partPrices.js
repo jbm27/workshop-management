@@ -94,7 +94,8 @@ export function usedPriceEstimator(make, model) {
   return (item) => {
     const records = usedRecords();
     if (!records.length) return null;
-    const out = rankPartPrices(records, historyVocab, { q: item.description, make, model, limit: 3 });
+    // A rough second-hand guide can use any model of the make; with no make known, any car.
+    const out = rankPartPrices(records, historyVocab, { q: item.description, make, model, limit: 3, includeOtherModels: true, includeOther: !make });
     const best = out.options.find((o) => !make || o.level >= 1);
     if (!best) return null;
     const newPrice = Number(item.new_price ?? item.unit_price) || 0;

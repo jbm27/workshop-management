@@ -60,14 +60,24 @@ const MAKES = [
   ['volvo', /volvo/, []], ['mg', /\bmg\b/, []], ['mahindra', /mahindra/, []], ['renault', /renault/, []], ['chevrolet', /chevrolet/, []],
 ];
 
-export function canonVehicle(make, model) {
-  const text = ` ${String(make || '').toLowerCase().replace(/[^a-z0-9/ -]/g, ' ').replace(/\//g, ' ').replace(/\s+/g, ' ')} ${String(model || '').toLowerCase().replace(/[^a-z0-9/ -]/g, ' ').replace(/\//g, ' ').replace(/\s+/g, ' ')} `;
+function canonText(text) {
+  const t = ` ${String(text || '').toLowerCase().replace(/[^a-z0-9/ -]/g, ' ').replace(/\//g, ' ').replace(/\s+/g, ' ')} `;
   for (const [mk, re, families] of MAKES) {
-    if (!re.test(text)) continue;
-    const fam = families.find(([, fre]) => fre.test(text));
+    if (!re.test(t)) continue;
+    const fam = families.find(([, fre]) => fre.test(t));
     return { make: mk, family: fam ? fam[0] : '' };
   }
-  return { make: '', family: '' };
+  return null;
+}
+
+/**
+ * The model decides when it names a car on its own ("Prado" is a Toyota even if the make was typed as
+ * "Land Rover": Homer / James, 17 Dec 2026, Land Rover prices showed for a Prado). Otherwise make + model.
+ */
+export function canonVehicle(make, model) {
+  const byModel = canonText(model);
+  if (byModel && byModel.family) return byModel;
+  return canonText(`${make || ''} ${model || ''}`) || { make: '', family: '' };
 }
 
 const VOWELS = new Set(['a', 'e', 'i', 'o', 'u', 'y']);
@@ -214,10 +224,13 @@ function median(nums) {
  * counted in `other_makes` and returned only with includeOther. Misspelt past descriptions are matched too
  * ("stearing" for "steering"); the spellings found are listed in `spellings`.
  */
-export function rankPartPrices(all, vocab, { q, make, model, limit = 6, includeOther = false }) {
+export function rankPartPrices(all, vocab, { q, make, model, limit = 6, includeOther = false, includeOtherModels = false }) {
   const qTokens = partTokens(q);
   if (!qTokens.length) return { query: q, options: [] };
   const target = canonVehicle(make, model);
+  // No car (or a make we don't recognise): showing every make is how Land Rover parts ended up on a Prado quote.
+  // Ask for the vehicle first; includeOther still searches everything on purpose.
+  if (!target.make && !includeOther) return { query: q, options: [], needs_vehicle: true, other_makes: 0, other_models: 0 };
 
   const matchSets = qTokens.map((t, i) => wordMatches(t, vocab, i === qTokens.length - 1));
 
@@ -244,7 +257,13 @@ export function rankPartPrices(all, vocab, { q, make, model, limit = 6, includeO
     hits.push({ rec, level, extra: t.length - qTokens.length });
   }
   const spellings = [...spellingCounts].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([word, count]) => ({ word, count }));
-  if (!hits.length) return { query: q, options: [], other_makes: otherMakes, spellings, make: target.make, family: target.family };
+  // Same model first: when the car's own model has prices, other models of the make are only counted (shown on request).
+  let otherModels = 0;
+  if (target.family && !includeOtherModels && hits.some((h) => h.level === 2)) {
+    otherModels = new Set(hits.filter((h) => h.level === 1).map((h) => supplierLabel(h.rec.supplier))).size;
+    for (let i = hits.length - 1; i >= 0; i--) if (hits[i].level === 1) hits.splice(i, 1);
+  }
+  if (!hits.length) return { query: q, options: [], other_makes: otherMakes, other_models: otherModels, spellings, make: target.make, family: target.family };
   // Best record per supplier: closest car, then closest description, then most recent.
   // How closely the name matches: 0 = same words, 1 = one extra word ("front windscreen"), 2 = more.
   const closeness = (h) => Math.min(Math.max(h.extra, 0), 2);
@@ -313,7 +332,7 @@ export function rankPartPrices(all, vocab, { q, make, model, limit = 6, includeO
   const top = options.slice(0, limit);
   const genuine = options.find((o) => o.kind === 'genuine' && o.level >= 1);
   if (genuine && !top.includes(genuine)) top[top.length - 1] = genuine;
-  return { query: q, options: top, other_makes: includeOther ? 0 : otherMakes, spellings, make: target.make, family: target.family };
+  return { query: q, options: top, other_makes: includeOther ? 0 : otherMakes, other_models: otherModels, spellings, make: target.make, family: target.family };
 }
 
 /* ---------- Second-hand parts ---------- */
