@@ -39,8 +39,13 @@ export function estimateNote(o) {
 export default function PartPriceSuggestions({ query, invoiceId, jobId, vehicle = null, disabled = false, picked = null, onPick, onPickUsed }) {
   const [state, setState] = useState({ loading: false, data: null });
   const [showOther, setShowOther] = useState(false);
+  const [showOtherModels, setShowOtherModels] = useState(false);
   const q = String(query || '').trim();
-  useEffect(() => setShowOther(false), [q]);
+  // A new search or another car starts again with only this car's own prices.
+  useEffect(() => {
+    setShowOther(false);
+    setShowOtherModels(false);
+  }, [q, invoiceId, jobId, vehicle?.make, vehicle?.model]);
 
   useEffect(() => {
     if (disabled || q.length < 3) {
@@ -59,11 +64,12 @@ export default function PartPriceSuggestions({ query, invoiceId, jobId, vehicle 
           make: !invoiceId && !jobId ? vehicle?.make || undefined : undefined,
           model: !invoiceId && !jobId ? vehicle?.model || undefined : undefined,
           include_other: showOther ? 1 : undefined,
+          include_other_models: showOtherModels ? 1 : undefined,
         })
         .catch((err) => {
           // Test site before the server is updated: work the prices out in the browser instead.
           if (!previewPricesAllowed()) throw err;
-          return searchPartPricesPreview({ q, make: vehicle?.make || '', model: vehicle?.model || '', includeOther: showOther });
+          return searchPartPricesPreview({ q, make: vehicle?.make || '', model: vehicle?.model || '', includeOther: showOther, includeOtherModels: showOtherModels });
         })
         .then((data) => !cancelled && setState({ loading: false, data }))
         .catch(() => !cancelled && setState({ loading: false, data: null }));
@@ -72,7 +78,7 @@ export default function PartPriceSuggestions({ query, invoiceId, jobId, vehicle 
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [q, invoiceId, jobId, vehicle?.make, vehicle?.model, disabled, showOther]);
+  }, [q, invoiceId, jobId, vehicle?.make, vehicle?.model, disabled, showOther, showOtherModels]);
 
   if (disabled || q.length < 3) return null;
   const options = state.data?.options || [];
@@ -145,10 +151,34 @@ export default function PartPriceSuggestions({ query, invoiceId, jobId, vehicle 
           Also matched old spellings: {state.data.spellings.map((x) => `“${x.word}” (${x.count})`).join(', ')}
         </p>
       )}
-      {!state.loading && options.length === 0 && (
+      {state.data?.needs_vehicle && (
+        <p className="pp-empty">
+          Pick the vehicle first: past prices are only shown for the same make of car.{' '}
+          <button type="button" className="used-add" style={{ marginLeft: 0 }} onClick={() => setShowOther(true)}>
+            Search all makes anyway
+          </button>
+        </p>
+      )}
+      {!state.loading && options.length === 0 && !state.data?.needs_vehicle && (
         <p className="pp-empty">
           No past prices found for “{q}”{state.data?.make && !showOther ? ` on a ${makeName(state.data.make)}` : ''}. Try fewer or
           different words.
+        </p>
+      )}
+      {!showOtherModels && state.data?.other_models > 0 && (
+        <p className="pp-empty">
+          Only showing {makeName(state.data.family) || 'this model'} prices.{' '}
+          <button type="button" className="used-add" style={{ marginLeft: 0 }} onClick={() => setShowOtherModels(true)}>
+            Show other {makeName(state.data.make) || ''} models too ({state.data.other_models})
+          </button>
+        </p>
+      )}
+      {showOtherModels && (
+        <p className="pp-empty">
+          Including other {makeName(state.data?.make) || ''} models (marked “Same make”).{' '}
+          <button type="button" className="used-add" style={{ marginLeft: 0 }} onClick={() => setShowOtherModels(false)}>
+            Only this model
+          </button>
         </p>
       )}
       {!showOther && state.data?.other_makes > 0 && (

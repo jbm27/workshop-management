@@ -37,8 +37,8 @@ export function previewPricesAllowed() {
 }
 
 /** Same response shape as GET /api/part-prices. */
-export async function searchPartPricesPreview({ q, make, model, includeOther }) {
+export async function searchPartPricesPreview({ q, make, model, includeOther, includeOtherModels }) {
   const { records, vocab } = await loadRecords();
-  const out = rankPartPrices(records, vocab, { q, make, model, includeOther });
+  const out = rankPartPrices(records, vocab, { q, make, model, includeOther, includeOtherModels });
   return { ...out, vehicle: [make, model].filter(Boolean).join(' '), preview: true };
 }

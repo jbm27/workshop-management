@@ -27,7 +27,7 @@ _Note for Homer and James, 14 Dec 2026. Built on the `development` branch here a
 - **Plate matching:** spaces, dashes and capital letters don't matter.
 - **Ownership doesn't matter.** A car is matched whichever customer it is filed under in the workshop app. In testing, KDY 573M was under a different customer and was still picked up.
 - **New cars:** a hire car that isn't in the workshop app yet needs nothing doing. It is linked automatically the first time it shows up on a job card.
-- **Plates must still match.** The test data has **KCD 985R** in the workshop while the hire site has **KCC 985R**, which is probably a typo on one side. Worth checking.
+- **Plates must still match.** The hire site had the Bluebird as **KCC 985R**; Homer confirmed it is **KCD 985R**, as in the workshop, and the hire site is corrected (17 Dec 2026).
 
 ## How it works
 
@@ -57,7 +57,7 @@ _Note for Homer and James, 14 Dec 2026. Built on the `development` branch here a
   - the history sent to the hire site now counts the car as out on the day it was **released**, not the later "completed" day;
   - the hire site ignores cancelled job cards;
   - a future Mechanic Desk import closes "new" jobs whose finish time is before the export.
-- **Plate typo.** The workshop has the Chequered Flag Bluebird as **KCD 985R**; the hire site lists **KCC 985R**. One of them needs correcting, or that car gets no history or blocking.
+- **Plate typo, fixed.** The hire site listed the Bluebird as **KCC 985R**; it is **KCD 985R** (Homer, 17 Dec 2026), now corrected on the hire site.
 
 ## To switch it on (James)
 
