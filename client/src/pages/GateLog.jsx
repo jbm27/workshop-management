@@ -168,8 +168,7 @@ export default function GateLog() {
         {today} · {admin?.display_name || admin?.username}
       </p>
       <p className="gate-help">
-        When a car comes back from a <strong>test drive</strong>, find it below and write down the <strong>mileage</strong>{' '}
-        and <strong>fuel</strong>.
+        Car back from a test drive? Find it and write down the <strong>mileage</strong> and <strong>fuel</strong>.
       </p>
 
       <div className="gate-search">
