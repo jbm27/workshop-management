@@ -1115,6 +1115,8 @@ function migrate(db) {
     ensureCol('can_view_lpo_ipr', 'ALTER TABLE admin_users ADD COLUMN can_view_lpo_ipr INTEGER NOT NULL DEFAULT 1');
     ensureCol('can_view_stores', 'ALTER TABLE admin_users ADD COLUMN can_view_stores INTEGER NOT NULL DEFAULT 1');
     ensureCol('is_mechanic', 'ALTER TABLE admin_users ADD COLUMN is_mechanic INTEGER NOT NULL DEFAULT 0');
+    // Askari (gate) account: sees only the Gate log page, to write down mileage and fuel when a car comes back from a test drive.
+    ensureCol('is_askari', 'ALTER TABLE admin_users ADD COLUMN is_askari INTEGER NOT NULL DEFAULT 0');
     ensureCol(
       'can_log_test_drives',
       'ALTER TABLE admin_users ADD COLUMN can_log_test_drives INTEGER NOT NULL DEFAULT 1',

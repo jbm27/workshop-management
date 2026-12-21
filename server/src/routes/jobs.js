@@ -920,6 +920,59 @@ jobsRouter.get('/:id/summary-pdf', requireAdminAuth, (req, res) => {
   }
 });
 
+/**
+ * Gate log (Homer, 21 Dec 2026): the cars in progress in the workshop, for the askari (or anyone who logs test
+ * drives) to write down the mileage and fuel when a car comes back from a test drive. Same record as "Add test
+ * drive" on the job page. A repeat visit tied to an open job is left out: its readings go on that open job.
+ * No prices, phone numbers or job details beyond what is needed to find the car.
+ */
+jobsRouter.get('/gate', requireAdminAuth, (req, res) => {
+  if (!req.admin.permissions?.can_log_test_drives) {
+    return res.status(403).json({ error: 'You do not have permission to log test drives' });
+  }
+  const rows = db
+    .prepare(
+      `
+      SELECT j.id, j.job_number, j.created_at, j.odometer_in, j.fuel_in,
+        v.registration, v.make, v.model, c.name AS customer_name, c.company_name,
+        (SELECT COUNT(*) FROM job_test_drives td WHERE td.job_id = j.id) AS test_drive_count,
+        (SELECT td.odometer FROM job_test_drives td WHERE td.job_id = j.id ORDER BY td.id DESC LIMIT 1) AS last_odometer,
+        (SELECT td.fuel FROM job_test_drives td WHERE td.job_id = j.id ORDER BY td.id DESC LIMIT 1) AS last_fuel,
+        (SELECT td.created_at FROM job_test_drives td WHERE td.job_id = j.id ORDER BY td.id DESC LIMIT 1) AS last_logged_at
+      FROM jobs j
+      JOIN vehicles v ON v.id = j.vehicle_id
+      LEFT JOIN customers c ON c.id = j.customer_id
+      LEFT JOIN jobs rj ON rj.id = j.related_job_id
+      WHERE j.status = 'in_progress'
+        AND NOT (IFNULL(j.is_repeat_job, 0) = 1 AND j.related_job_id IS NOT NULL AND IFNULL(rj.status, 'completed') != 'completed')
+      ORDER BY v.registration COLLATE NOCASE, j.id
+    `,
+    )
+    .all();
+  res.json(
+    rows.map((r) => ({
+      id: r.id,
+      job_number: r.job_number,
+      registration: r.registration,
+      vehicle: [r.make, r.model].filter(Boolean).join(' '),
+      customer: r.company_name || r.customer_name || '',
+      mileage_in: r.odometer_in == null ? null : Number(r.odometer_in),
+      last_odometer: r.last_odometer != null ? Number(r.last_odometer) : r.odometer_in == null ? null : Number(r.odometer_in),
+      last_fuel: r.last_fuel || r.fuel_in || null,
+      test_drive_count: Number(r.test_drive_count) || 0,
+      last_logged_at: r.last_logged_at || null,
+    })),
+  );
+});
+
+/** Save a test drive from the Gate log. Body: { odometer, fuel, notes? } */
+jobsRouter.post('/gate/:id/test-drive', requireAdminAuth, (req, res) => {
+  const jobId = Number(req.params.id);
+  const result = addTestDrive(jobId, req.admin, req.body);
+  if (result.error) return res.status(result.status).json({ error: result.error });
+  res.status(201).json({ ok: true });
+});
+
 jobsRouter.get('/:id', requireAdminAuth, (req, res) => {
   const jobId = Number(req.params.id);
   if (!Number.isFinite(jobId) || jobId <= 0) return res.status(400).json({ error: 'Invalid job id' });
@@ -931,57 +984,72 @@ jobsRouter.get('/:id', requireAdminAuth, (req, res) => {
   res.json(req.admin.is_mechanic ? stripJobForMechanic(job) : job);
 });
 
-jobsRouter.post('/:id/test-drives', requireAdminAuth, (req, res) => {
-  if (!req.admin.permissions?.can_log_test_drives) {
-    return res.status(403).json({ error: 'You do not have permission to log test drives' });
+/**
+ * Log a test drive (the mileage and fuel when the car is back at the workshop). Shared by the job page and the
+ * Gate log. Returns { error, status } when it can't be saved, or {} when it was saved.
+ */
+function addTestDrive(jobId, admin, body) {
+  if (!admin.permissions?.can_log_test_drives) {
+    return { status: 403, error: 'You do not have permission to log test drives' };
   }
-  const jobId = Number(req.params.id);
-  if (!Number.isFinite(jobId) || jobId <= 0) return res.status(400).json({ error: 'Invalid job id' });
+  if (!Number.isFinite(jobId) || jobId <= 0) return { status: 400, error: 'Invalid job id' };
   const row = db.prepare('SELECT id, odometer_in, status, is_repeat_job, related_job_id FROM jobs WHERE id = ?').get(jobId);
-  if (!row) return res.status(404).json({ error: 'Job not found' });
+  if (!row) return { status: 404, error: 'Job not found' };
   if (Number(row.is_repeat_job) === 1 && row.related_job_id) {
     const rel = db.prepare('SELECT status FROM jobs WHERE id = ?').get(row.related_job_id);
     if (rel && String(rel.status) !== 'completed') {
-      return res.status(400).json({
+      return {
+        status: 400,
         error:
           'This repeat visit shares vehicle handover with the original job. Log test drives on the linked in-progress job instead.',
-      });
+      };
     }
   }
   if (row.status === 'completed') {
-    return res.status(400).json({ error: 'Cannot add test drives to a completed job' });
+    return { status: 400, error: 'Cannot add test drives to a completed job' };
   }
-  if (req.admin.is_mechanic && !MECHANIC_ALLOWED_JOB_STATUSES.includes(row.status)) {
-    return res.status(403).json({ error: 'This job is not available for workshop staff' });
+  if (admin.is_mechanic && !MECHANIC_ALLOWED_JOB_STATUSES.includes(row.status)) {
+    return { status: 403, error: 'This job is not available for workshop staff' };
   }
-  const { odometer, fuel } = req.body;
-  const notes = normalizeTestDriveNotes(req.body?.notes);
-  const odo = Number(odometer);
-  if (!Number.isFinite(odo) || odo < 0) return res.status(400).json({ error: 'Valid odometer (km) on return to workshop is required' });
+  if (admin.is_askari && row.status !== 'in_progress') {
+    return { status: 403, error: 'This car is no longer in progress in the workshop' };
+  }
+  const { odometer, fuel } = body || {};
+  const notes = normalizeTestDriveNotes(body?.notes);
+  const odo = Number(String(odometer ?? '').replace(/[,\s]/g, ''));
+  if (String(odometer ?? '').trim() === '' || !Number.isFinite(odo) || odo < 0) {
+    return { status: 400, error: 'Valid odometer (km) on return to workshop is required' };
+  }
   if (!fuel || !TEST_DRIVE_FUEL_LEVELS.includes(fuel)) {
-    return res.status(400).json({
-      error: 'Fuel level is required (Empty, 1/8, 1/4, 3/8, 1/2, 5/8, 3/4, 7/8, or Full)',
-    });
+    return { status: 400, error: 'Fuel level is required (Empty, 1/8, 1/4, 3/8, 1/2, 5/8, 3/4, 7/8, or Full)' };
   }
   const lastTd = db
     .prepare('SELECT odometer FROM job_test_drives WHERE job_id = ? ORDER BY id DESC LIMIT 1')
     .get(jobId);
-  const baseline = lastTd ? Number(lastTd.odometer) : Number(row.odometer_in);
+  const baseline = lastTd ? Number(lastTd.odometer) : row.odometer_in == null ? NaN : Number(row.odometer_in);
   if (!Number.isFinite(baseline)) {
-    return res.status(400).json({ error: 'Set mileage in (km) before adding a test drive' });
+    return { status: 400, error: 'Set mileage in (km) before adding a test drive' };
   }
   if (odo < baseline) {
-    return res.status(400).json({
+    return {
+      status: 400,
       error: 'Odometer must be at or above the previous reading (mileage in or last test drive return)',
-    });
+    };
   }
   db.prepare('INSERT INTO job_test_drives (job_id, admin_user_id, odometer, fuel, notes) VALUES (?, ?, ?, ?, ?)').run(
     jobId,
-    req.admin.id,
+    admin.id,
     Math.round(odo),
     fuel,
     notes,
   );
+  return {};
+}
+
+jobsRouter.post('/:id/test-drives', requireAdminAuth, (req, res) => {
+  const jobId = Number(req.params.id);
+  const result = addTestDrive(jobId, req.admin, req.body);
+  if (result.error) return res.status(result.status).json({ error: result.error });
   const job = fullJob(jobId);
   res.status(201).json(req.admin.is_mechanic ? stripJobForMechanic(job) : job);
 });

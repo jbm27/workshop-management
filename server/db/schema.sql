@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS admin_users (
   active INTEGER NOT NULL DEFAULT 1,
   -- Workshop mechanic: Time logs, Assigned parts, and active Jobs (test drives); all other permissions forced off.
   is_mechanic INTEGER NOT NULL DEFAULT 0,
+  is_askari INTEGER NOT NULL DEFAULT 0,
   -- ZKTeco device User ID / PIN (e.g. 1001) mapped to this team member
   biometric_pin TEXT,
 
