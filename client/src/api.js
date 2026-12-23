@@ -347,10 +347,10 @@ export const api = {
     updateLpoLineReceipt: (invoiceId, lpoId, lineId, body) => api.patch(`/invoices/${invoiceId}/lpos/${lpoId}/lines/${lineId}/receipt`, body),
     deleteLpo: (invoiceId, lpoId) => api.delete(`/invoices/${invoiceId}/lpos/${lpoId}`),
     downloadLpoPDF: (invoiceId, lpoId) => {
-      window.open(API + `/invoices/${invoiceId}/lpos/${lpoId}/pdf`, '_blank');
+      window.open(API + `/invoices/${invoiceId}/lpos/${lpoId}/print`, '_blank');
     },
     downloadIprPDF: (invoiceId, iprId) => {
-      window.open(API + `/invoices/${invoiceId}/iprs/${iprId}/pdf`, '_blank');
+      window.open(API + `/invoices/${invoiceId}/iprs/${iprId}/print`, '_blank');
     },
     listIprs: (invoiceId) => api.get(`/invoices/${invoiceId}/iprs`),
     createIpr: (invoiceId, body) => api.post(`/invoices/${invoiceId}/iprs`, body),
@@ -403,7 +403,7 @@ export const api = {
     finalizeStockLpo: (lpoId) => api.post(`/stock/lpos/${lpoId}/finalize`, {}),
     deleteStockLpo: (lpoId) => api.delete(`/stock/lpos/${lpoId}`),
     downloadStockLpoPdf: (lpoId) => {
-      window.open(API + `/stock/lpos/${lpoId}/pdf`, '_blank');
+      window.open(API + `/stock/lpos/${lpoId}/print`, '_blank');
     },
     stockTake: (data) => api.post('/stock/stock-take', data),
     update: (id, data) => api.patch(`/stock/${id}`, data),

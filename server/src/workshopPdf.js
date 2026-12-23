@@ -9,7 +9,7 @@ export function kshFormat(n) {
   return `KSh ${r.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`;
 }
 
-function resolveLogoPath() {
+export function resolveLogoPath() {
   const candidates = [
     path.resolve(__dirname, '..', 'logo1.png'),
     path.resolve(__dirname, '..', '..', 'logo1.png'),
@@ -26,6 +26,20 @@ function resolveLogoPath() {
     } catch (_) {}
   }
   return null;
+}
+
+/** Data URI for HTML print slips (same file the PDF letterhead uses). */
+export function letterheadLogoDataUri() {
+  const logoPath = resolveLogoPath();
+  if (!logoPath) return null;
+  try {
+    const buf = readFileSync(logoPath);
+    const ext = path.extname(logoPath).toLowerCase();
+    const mime = ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : 'image/png';
+    return `data:${mime};base64,${buf.toString('base64')}`;
+  } catch (_) {
+    return null;
+  }
 }
 
 /** Default logo fit box on letterhead PDFs. */

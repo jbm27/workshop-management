@@ -1,13 +1,12 @@
 import { Router } from 'express';
-import PDFDocument from 'pdfkit';
 import { db, transactionSync } from '../db.js';
 import { config } from '../config.js';
 import { nextSequenceRef } from '../sequences.js';
-import { normalizeLpoLineVat, lpoLineNet, lpoLineVat, lpoLineGross, SQL_LPO_LINE_GROSS } from '../lpoLineTotals.js';
-import { drawStockStoreLpoHeader, kshFormat } from '../workshopPdf.js';
+import { normalizeLpoLineVat, SQL_LPO_LINE_GROSS } from '../lpoLineTotals.js';
 import { requireAdminAuth, requireAdminPermission } from '../auth.js';
 import { newLpoPublicVerifyToken } from '../lpoPublicToken.js';
-import { embedLpoVerifyQr } from '../lpoVerifyPdf.js';
+import { streamThermalLpoPdf } from '../lpoIprThermalPdf.js';
+import { renderThermalLpoHtml } from '../lpoIprThermalHtml.js';
 
 export const stockRouter = Router();
 
@@ -491,8 +490,7 @@ stockRouter.post('/lpos/:lpoId/finalize', requireAdminPermission('can_finalize_l
   res.json(detail);
 });
 
-stockRouter.get('/lpos/:lpoId/pdf', async (req, res) => {
-  try {
+function loadApprovedStockLpo(lpoId) {
   const lpo = db
     .prepare(
       `
@@ -504,10 +502,9 @@ stockRouter.get('/lpos/:lpoId/pdf', async (req, res) => {
     WHERE l.id = ? AND l.invoice_id IS NULL
   `,
     )
-    .get(req.params.lpoId);
-  if (!lpo) return res.status(404).json({ error: 'Stock intake LPO not found' });
-  if (Number(lpo.approved) !== 1) return res.status(400).json({ error: 'LPO must be approved before printing' });
-
+    .get(lpoId);
+  if (!lpo) return { error: { status: 404, message: 'Stock intake LPO not found' } };
+  if (Number(lpo.approved) !== 1) return { error: { status: 400, message: 'LPO must be approved before printing' } };
   const lines = db
     .prepare(
       `
@@ -525,185 +522,43 @@ stockRouter.get('/lpos/:lpoId/pdf', async (req, res) => {
   `,
     )
     .all(lpo.id);
+  return { lpo, lines };
+}
 
-  const doc = new PDFDocument({ size: 'A4', margin: 50 });
-  const safeName = String(lpo.ref || 'LPO').replace(/[^a-zA-Z0-9-_]/g, '_');
-  res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="${safeName}.pdf"`);
-  doc.pipe(res);
-
-  const { company } = config;
-  const dateStr = new Date(lpo.created_at || Date.now()).toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  });
-  const { margin, contentWidth, yContent } = drawStockStoreLpoHeader(doc, company, {
-    docBoxTitle: 'LOCAL PURCHASE ORDER',
-    docBoxNumber: lpo.ref,
-    dateLabel: 'LPO date',
-    dateValue: dateStr,
-  });
-
-  let y = yContent;
-  doc.fontSize(10).font('Helvetica-Bold').text('SUPPLIER (order placed with):', margin, y);
-  y = doc.y + 4;
-  doc.fontSize(11).font('Helvetica-Bold').text(lpo.supplier_name || '—', margin, y);
-  y = doc.y + 6;
-  doc.fontSize(9).font('Helvetica');
-  if (lpo.supplier_address) {
-    doc.text(lpo.supplier_address, margin, y, { width: contentWidth });
-    y = doc.y + 4;
-  }
-  if (lpo.supplier_phone) {
-    doc.text(`Tel: ${lpo.supplier_phone}`, margin, y);
-    y = doc.y + 4;
-  }
-  if (lpo.supplier_email) {
-    doc.text(`Email: ${lpo.supplier_email}`, margin, y);
-    y = doc.y + 4;
-  }
-  doc.text(`PIN: ${lpo.supplier_pin || '—'}`, margin, y);
-  y = doc.y + 4;
-  y += 8;
-  doc.fillColor('#000000');
-  if (lpo.notes) {
-    doc.font('Helvetica-Oblique').text(`Notes: ${lpo.notes}`, margin, y, { width: contentWidth });
-    y = doc.y + 10;
-    doc.font('Helvetica');
-  }
-
-  const gutterVatRecv = 10;
-  const colDesc = contentWidth * 0.15;
-  const colInvLine = contentWidth * 0.17;
-  const colQty = contentWidth * 0.055;
-  const colUnit = contentWidth * 0.12;
-  const colVatP = contentWidth * 0.06;
-  const colVatAmt = contentWidth * 0.16;
-  const colRecv = contentWidth * 0.145 - gutterVatRecv;
-  const colGross = contentWidth * 0.14;
-  const xInv = margin + colDesc;
-  const xQty = xInv + colInvLine;
-  const xUnit = xQty + colQty;
-  const xVatP = xUnit + colUnit;
-  const xVatAmt = xVatP + colVatP;
-  const xRecv = xVatAmt + colVatAmt + gutterVatRecv;
-  const xGross = xRecv + colRecv;
-  const tableTop = y;
-  doc.fontSize(8).font('Helvetica-Bold');
-  const hdrH = Math.max(
-    doc.heightOfString('Purchase item', { width: colDesc }),
-    doc.heightOfString('Stock item', { width: colInvLine }),
-    doc.heightOfString('Qty', { width: colQty, align: 'right' }),
-    doc.heightOfString('Unit ex VAT', { width: colUnit, align: 'right' }),
-    doc.heightOfString('VAT', { width: colVatP, align: 'right' }),
-    doc.heightOfString('VAT amt', { width: colVatAmt, align: 'right' }),
-    doc.heightOfString('Received by', { width: colRecv }),
-    doc.heightOfString('Line total', { width: colGross, align: 'right' }),
-    10,
-  );
-  doc.text('Purchase item', margin, tableTop, { width: colDesc });
-  doc.text('Stock item', xInv, tableTop, { width: colInvLine });
-  doc.text('Qty', xQty, tableTop, { width: colQty, align: 'right' });
-  doc.text('Unit ex VAT', xUnit, tableTop, { width: colUnit, align: 'right' });
-  doc.text('VAT', xVatP, tableTop, { width: colVatP, align: 'right' });
-  doc.text('VAT amt', xVatAmt, tableTop, { width: colVatAmt, align: 'right' });
-  doc.text('Received by', xRecv, tableTop, { width: colRecv });
-  doc.text('Line total', xGross, tableTop, { width: colGross, align: 'right' });
-  const ruleY = tableTop + hdrH + 4;
-  doc.moveTo(margin, ruleY).lineTo(margin + contentWidth, ruleY).stroke();
-
-  y = ruleY + 8;
-  doc.font('Helvetica');
-  let sumNet = 0;
-  let sumVat = 0;
-  for (const ln of lines) {
-    const desc = ln.description || '';
-    const invLine = ln.invoice_line_description || '';
-    const qty = Number(ln.quantity) || 0;
-    const uc = Number(ln.unit_cost) || 0;
-    const net = lpoLineNet(ln);
-    const vatAmt = lpoLineVat(ln);
-    const gross = lpoLineGross(ln);
-    sumNet += net;
-    sumVat += vatAmt;
-    const vatLabel =
-      Number(ln.vat_exempt) === 1 ? 'Exempt' : Number(ln.vat_rate) > 0 ? `${Number(ln.vat_rate)}%` : '—';
-    const recvBy =
-      Number(ln.received_confirmed) === 1 && ln.received_by_display_name
-        ? String(ln.received_by_display_name).trim()
-        : '—';
-    const ucStr = kshFormat(uc);
-    const vatStr = vatAmt > 0 ? kshFormat(vatAmt) : '—';
-    const grossStr = kshFormat(gross);
-    const rowH = Math.max(
-      20,
-      doc.heightOfString(desc, { width: colDesc }),
-      doc.heightOfString(invLine, { width: colInvLine }),
-      doc.heightOfString(ucStr, { width: colUnit, align: 'right' }),
-      doc.heightOfString(vatStr, { width: colVatAmt, align: 'right' }),
-      doc.heightOfString(recvBy, { width: colRecv }),
-      doc.heightOfString(grossStr, { width: colGross, align: 'right' }),
-    ) + 4;
-    doc.text(desc, margin, y, { width: colDesc });
-    doc.text(invLine, xInv, y, { width: colInvLine });
-    doc.text(qty.toFixed(2), xQty, y, { width: colQty, align: 'right' });
-    doc.text(ucStr, xUnit, y, { width: colUnit, align: 'right' });
-    doc.text(vatLabel, xVatP, y, { width: colVatP, align: 'right' });
-    doc.text(vatStr, xVatAmt, y, { width: colVatAmt, align: 'right' });
-    doc.text(recvBy, xRecv, y, { width: colRecv });
-    doc.text(grossStr, xGross, y, { width: colGross, align: 'right' });
-    y += rowH;
-  }
-
-  const totGross = Math.round((sumNet + sumVat) * 100) / 100;
-  y += 10;
-  const sumX = xUnit;
-  const sumW = colUnit + colVatP + colVatAmt + gutterVatRecv + colRecv + colGross;
-  doc.fontSize(9).font('Helvetica');
-  doc.text(`Subtotal (ex VAT)  ${kshFormat(sumNet)}`, sumX, y, { width: sumW, align: 'right' });
-  y = doc.y + 4;
-  doc.text(`VAT  ${kshFormat(sumVat)}`, sumX, y, { width: sumW, align: 'right' });
-  y = doc.y + 6;
-  doc.fontSize(10).font('Helvetica-Bold').text(`Total (inc VAT)  ${kshFormat(totGross)}`, sumX, y, { width: sumW, align: 'right' });
-  y = doc.y + 16;
-  doc.fontSize(8).font('Helvetica').fillColor('#333333');
-  const apprName = lpo.approved_by_display_name || '—';
-  const apprAt = lpo.approved_at
-    ? new Date(lpo.approved_at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })
-    : '—';
-  doc.text(`Approved by: ${apprName} · ${apprAt}`, margin, y, { width: contentWidth });
-  y = doc.y + 6;
-  if (Number(lpo.finalized) === 1) {
-    const recvNames = [
-      ...new Set(
-        lines
-          .filter((ln) => Number(ln.received_confirmed) === 1 && ln.received_by_display_name)
-          .map((ln) => String(ln.received_by_display_name).trim()),
-      ),
-    ].filter(Boolean);
-    doc.text(
-      `Goods received by: ${recvNames.length ? recvNames.join(' · ') : '—'}`,
-      margin,
-      y,
-      { width: contentWidth },
+stockRouter.get('/lpos/:lpoId/pdf', async (req, res) => {
+  try {
+    const loaded = loadApprovedStockLpo(req.params.lpoId);
+    if (loaded.error) return res.status(loaded.error.status).json({ error: loaded.error.message });
+    await streamThermalLpoPdf(
+      res,
+      { lpo: loaded.lpo, lines: loaded.lines, inv: null, company: config.company, kind: 'stock' },
+      req,
     );
-    y = doc.y + 6;
-  }
-  y = await embedLpoVerifyQr(doc, lpo, { margin, contentWidth, y: y + 4 }, req);
-  doc.fillColor('#555555');
-  doc.text(
-    Number(lpo.finalized) === 1
-      ? 'Unit costs and subtotal exclude VAT. Finalised: store quantities were increased when each line was marked received.'
-      : 'Unit costs and subtotal exclude VAT. Draft: quantities increase when each line is marked received after approval.',
-    margin,
-    y,
-    { width: contentWidth },
-  );
-  doc.end();
   } catch (e) {
     console.error('[stock LPO PDF]', e);
     if (!res.headersSent) res.status(500).json({ error: e.message || 'PDF failed' });
+  }
+});
+
+stockRouter.get('/lpos/:lpoId/print', async (req, res) => {
+  try {
+    const loaded = loadApprovedStockLpo(req.params.lpoId);
+    if (loaded.error) return res.status(loaded.error.status).json({ error: loaded.error.message });
+    const html = await renderThermalLpoHtml(
+      {
+        lpo: loaded.lpo,
+        lines: loaded.lines,
+        inv: null,
+        company: config.company,
+        kind: 'stock',
+        pdfHref: `./pdf`,
+      },
+      req,
+    );
+    res.type('html').send(html);
+  } catch (e) {
+    console.error('[stock LPO print]', e);
+    if (!res.headersSent) res.status(500).json({ error: e.message || 'Print view failed' });
   }
 });
 
