@@ -6,6 +6,7 @@ import VehicleSearchInput from '../components/VehicleSearchInput';
 import { REPEAT_REASONS } from '../utils/repeatReasons';
 import { useAdmin } from '../auth/AdminContext';
 import { FUEL_LEVEL_OPTIONS } from '../utils/jobMileageFuel';
+import RepeatResponsiblePicker from '../components/RepeatResponsiblePicker';
 
 const JOB_STATUS_LABEL = {
   pending: 'In progress',
@@ -18,6 +19,12 @@ const JOB_STATUS_LABEL = {
 function jobStatusLabel(status) {
   if (!status) return '—';
   return JOB_STATUS_LABEL[status] || status.replace(/_/g, ' ');
+}
+
+function repeatJobBadgeLabel(job) {
+  if (Number(job?.is_repeat_job) !== 1) return null;
+  const rel = job.related_job_id != null ? Number(job.related_job_id) : 0;
+  return Number.isFinite(rel) && rel > 0 ? 'Repeat' : 'Standalone repeat';
 }
 
 const EMPTY_CUSTOMER = { name: '', company_name: '', registration_number: '', email: '', phone: '', address: '', notes: '' };
@@ -82,6 +89,7 @@ export default function Jobs() {
   const [modal, setModal] = useState(null);
   const [relatedJobOpen, setRelatedJobOpen] = useState(false);
   const [relatedJobOptions, setRelatedJobOptions] = useState([]);
+  const [assignableUsers, setAssignableUsers] = useState([]);
   const [showCompletedJobs, setShowCompletedJobs] = useState(false);
   const [showCancelledJobs, setShowCancelledJobs] = useState(false);
   const [loadingCompleted, setLoadingCompleted] = useState(false);
@@ -102,12 +110,14 @@ export default function Jobs() {
     valuables_checks: {},
     valuables_notes: '',
     is_repeat_job: false,
+    repeat_kind: 'linked',
     repeat_reason: '',
     repeat_reason_notes: '',
     related_job_id: '',
     related_job_search: '',
     related_job_summary: '',
     related_job_status: '',
+    responsible_admin_user_ids: [],
     newCustomer: { ...EMPTY_CUSTOMER },
     newVehicle: { ...EMPTY_VEHICLE },
   });
@@ -177,7 +187,7 @@ export default function Jobs() {
   }, [showCancelledJobs, status, q]);
 
   useEffect(() => {
-    if (modal !== 'create' || !form.is_repeat_job) return;
+    if (modal !== 'create' || !form.is_repeat_job || form.repeat_kind === 'standalone') return;
     const q = (form.related_job_search || '').trim();
     const run = () => {
       api.jobs
@@ -191,7 +201,16 @@ export default function Jobs() {
     }
     const t = setTimeout(run, 280);
     return () => clearTimeout(t);
-  }, [modal, form.is_repeat_job, form.related_job_search]);
+  }, [modal, form.is_repeat_job, form.repeat_kind, form.related_job_search]);
+
+  useEffect(() => {
+    if (modal !== 'create' || !form.is_repeat_job) return undefined;
+    api.admin.users
+      .assignable()
+      .then((rows) => setAssignableUsers(rows || []))
+      .catch(() => setAssignableUsers([]));
+    return undefined;
+  }, [modal, form.is_repeat_job]);
 
   const openCreate = () => {
     setPickedCustomer(null);
@@ -212,12 +231,14 @@ export default function Jobs() {
       valuables_checks: {},
       valuables_notes: '',
       is_repeat_job: false,
+      repeat_kind: 'linked',
       repeat_reason: '',
       repeat_reason_notes: '',
       related_job_id: '',
       related_job_search: '',
       related_job_summary: '',
       related_job_status: '',
+      responsible_admin_user_ids: [],
       newCustomer: { ...EMPTY_CUSTOMER },
       newVehicle: { ...EMPTY_VEHICLE },
     });
@@ -241,26 +262,58 @@ export default function Jobs() {
       let vehicleId;
 
       if (form.is_repeat_job) {
-        const rid = Number(form.related_job_id);
-        if (!Number.isFinite(rid) || rid <= 0) return alert('Select the previous workshop job this repeat job relates to.');
         if (!form.repeat_reason) return alert('Choose why the car has come back.');
         if (form.repeat_reason === 'other' && !form.repeat_reason_notes.trim()) return alert('Add a short note saying what happened.');
-        customerId = Number(form.customerId) || null;
-        vehicleId = Number(form.vehicleId) || null;
-        if (!vehicleId) return alert('Select a previous job — vehicle could not be determined.');
-        if (!customerId) return alert('That job has no bill-to customer on file. Open the original job and set a customer, or create this repeat job without the repeat option.');
-        if (form.related_job_status === 'completed') {
+        if (!form.responsible_admin_user_ids?.length) {
+          return alert('Choose which employees are responsible for this repeat job.');
+        }
+        const standalone = form.repeat_kind === 'standalone';
+        if (standalone) {
+          customerId = form.customerId === ADD_NEW ? null : Number(form.customerId) || null;
+          if (isNewCustomer) {
+            if (!form.newCustomer.name?.trim()) return alert('Customer name is required');
+            const created = await api.customers.create(form.newCustomer);
+            customerId = created.id;
+          }
+          if (!customerId) return alert('Select or add a customer (who owns the vehicle).');
+          vehicleId = form.vehicleId === ADD_NEW ? null : Number(form.vehicleId) || null;
+          if (isNewVehicle) {
+            const created = await api.vehicles.create({ ...form.newVehicle, customer_id: null });
+            vehicleId = created.id;
+          }
+          if (!vehicleId) return alert('Select or add a vehicle.');
           const oi = form.odometer_in !== '' && form.odometer_in != null ? Number(form.odometer_in) : NaN;
           if (!Number.isFinite(oi) || oi < 0) {
-            return alert('Enter mileage in (km) for this visit — the related job is already completed.');
+            return alert('Enter mileage in (km) for this goodwill job.');
           }
           if (!String(form.fuel_in || '').trim()) {
-            return alert('Select fuel in for this visit — the related job is already completed.');
+            return alert('Select fuel in for this goodwill job.');
           }
           const hasVal =
             VALUABLE_ITEMS.some((item) => !!form.valuables_checks?.[item]) || String(form.valuables_notes || '').trim();
           if (!hasVal) {
-            return alert('Record valuables for this visit (checklist and/or notes) — the related job is already completed.');
+            return alert('Record valuables for this goodwill job (checklist and/or notes).');
+          }
+        } else {
+          const rid = Number(form.related_job_id);
+          if (!Number.isFinite(rid) || rid <= 0) return alert('Select the previous workshop job this repeat job relates to.');
+          customerId = Number(form.customerId) || null;
+          vehicleId = Number(form.vehicleId) || null;
+          if (!vehicleId) return alert('Select a previous job — vehicle could not be determined.');
+          if (!customerId) return alert('That job has no bill-to customer on file. Open the original job and set a customer, or create this as a standalone repeat job.');
+          if (form.related_job_status === 'completed') {
+            const oi = form.odometer_in !== '' && form.odometer_in != null ? Number(form.odometer_in) : NaN;
+            if (!Number.isFinite(oi) || oi < 0) {
+              return alert('Enter mileage in (km) for this visit — the related job is already completed.');
+            }
+            if (!String(form.fuel_in || '').trim()) {
+              return alert('Select fuel in for this visit — the related job is already completed.');
+            }
+            const hasVal =
+              VALUABLE_ITEMS.some((item) => !!form.valuables_checks?.[item]) || String(form.valuables_notes || '').trim();
+            if (!hasVal) {
+              return alert('Record valuables for this visit (checklist and/or notes) — the related job is already completed.');
+            }
           }
         }
       } else {
@@ -280,7 +333,9 @@ export default function Jobs() {
         if (!vehicleId) return alert('Select or add a vehicle.');
       }
 
-      const repeatSkipVehicleHandover = form.is_repeat_job && form.related_job_status === 'in_progress';
+      const standalone = form.is_repeat_job && form.repeat_kind === 'standalone';
+      const repeatSkipVehicleHandover =
+        form.is_repeat_job && !standalone && form.related_job_status === 'in_progress';
       const valuablesPayload = repeatSkipVehicleHandover
         ? ''
         : buildValuablesPayload(form.valuables_checks, form.valuables_notes);
@@ -296,9 +351,11 @@ export default function Jobs() {
         fuel_in: repeatSkipVehicleHandover ? null : form.fuel_in || null,
         valuables_in_vehicle: repeatSkipVehicleHandover ? null : valuablesPayload || null,
         is_repeat_job: form.is_repeat_job || undefined,
-        related_job_id: form.is_repeat_job ? Number(form.related_job_id) : undefined,
+        standalone_repeat: form.is_repeat_job && standalone ? true : undefined,
+        related_job_id: form.is_repeat_job && !standalone ? Number(form.related_job_id) : undefined,
         repeat_reason: form.is_repeat_job ? form.repeat_reason : undefined,
         repeat_reason_notes: form.is_repeat_job ? form.repeat_reason_notes.trim() || undefined : undefined,
+        responsible_admin_user_ids: form.is_repeat_job ? form.responsible_admin_user_ids : undefined,
       });
       setModal(null);
       load();
@@ -309,9 +366,13 @@ export default function Jobs() {
 
   const relatedJobInputValue = form.related_job_summary || form.related_job_search;
 
+  const isStandaloneRepeatForm = form.is_repeat_job && form.repeat_kind === 'standalone';
   const showRepeatVehicleHandover =
-    !form.is_repeat_job || (Boolean(form.related_job_id) && form.related_job_status !== 'in_progress');
-  const repeatParentCompleted = form.is_repeat_job && form.related_job_status === 'completed';
+    !form.is_repeat_job ||
+    isStandaloneRepeatForm ||
+    (Boolean(form.related_job_id) && form.related_job_status !== 'in_progress');
+  const repeatParentCompleted =
+    (form.is_repeat_job && form.related_job_status === 'completed') || isStandaloneRepeatForm;
   const searching = Boolean(String(q || '').trim());
   const filteringByStatus = Boolean(status) && status !== 'all';
   const viewingAllRecent = status === 'all';
@@ -429,9 +490,9 @@ export default function Jobs() {
                 <tr key={j.id}>
                   <td>
                     <strong>{j.job_number}</strong>
-                    {Number(j.is_repeat_job) === 1 ? (
+                    {repeatJobBadgeLabel(j) ? (
                       <span className="badge" style={{ marginLeft: '0.35rem', fontSize: '0.7rem', verticalAlign: 'middle' }}>
-                        Repeat
+                        {repeatJobBadgeLabel(j)}
                       </span>
                     ) : null}
                   </td>
@@ -491,9 +552,9 @@ export default function Jobs() {
                     <tr key={j.id}>
                       <td>
                         <strong>{j.job_number}</strong>
-                        {Number(j.is_repeat_job) === 1 ? (
+                        {repeatJobBadgeLabel(j) ? (
                           <span className="badge" style={{ marginLeft: '0.35rem', fontSize: '0.7rem', verticalAlign: 'middle' }}>
-                            Repeat
+                            {repeatJobBadgeLabel(j)}
                           </span>
                         ) : null}
                       </td>
@@ -553,9 +614,9 @@ export default function Jobs() {
                     <tr key={j.id}>
                       <td>
                         <strong>{j.job_number}</strong>
-                        {Number(j.is_repeat_job) === 1 ? (
+                        {repeatJobBadgeLabel(j) ? (
                           <span className="badge" style={{ marginLeft: '0.35rem', fontSize: '0.7rem', verticalAlign: 'middle' }}>
-                            Repeat
+                            {repeatJobBadgeLabel(j)}
                           </span>
                         ) : null}
                       </td>
@@ -591,6 +652,7 @@ export default function Jobs() {
                       setForm((f) => ({
                         ...f,
                         is_repeat_job: on,
+                        repeat_kind: 'linked',
                         customerId: '',
                         vehicleId: '',
                         customerSearch: '',
@@ -599,6 +661,7 @@ export default function Jobs() {
                         related_job_search: '',
                         related_job_summary: '',
                         related_job_status: '',
+                        responsible_admin_user_ids: [],
                         newCustomer: { ...EMPTY_CUSTOMER },
                         newVehicle: { ...EMPTY_VEHICLE },
                       }));
@@ -608,9 +671,9 @@ export default function Jobs() {
                   <span>
                     <strong>Repeat job</strong> (goodwill rework — not billed to the customer)
                     <span style={{ display: 'block', fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 400, marginTop: '0.35rem' }}>
-                      When ticked, you only choose the <strong>previous workshop job</strong> — customer and vehicle are taken
-                      from that job. No separate customer/vehicle step. Time logs and LPO/IPR still apply; reporting links repeat
-                      costs to the job you pick.
+                      Linked repeats attach to a previous workshop job (customer and vehicle come from that job). Standalone
+                      repeats are goodwill work with no original job — for example repairing a car an employee hit, free of
+                      charge.
                     </span>
                   </span>
                 </label>
@@ -618,6 +681,56 @@ export default function Jobs() {
 
               {form.is_repeat_job ? (
                 <>
+                <div className="form-group">
+                  <label>Repeat type *</label>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                    <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.45rem', cursor: 'pointer' }}>
+                      <input
+                        type="radio"
+                        name="repeat_kind"
+                        checked={form.repeat_kind !== 'standalone'}
+                        onChange={() => {
+                          setPickedCustomer(null);
+                          setPickedVehicle(null);
+                          setForm((f) => ({
+                            ...f,
+                            repeat_kind: 'linked',
+                            customerId: '',
+                            vehicleId: '',
+                            related_job_id: '',
+                            related_job_search: '',
+                            related_job_summary: '',
+                            related_job_status: '',
+                          }));
+                        }}
+                      />
+                      <span>Linked to a previous workshop job</span>
+                    </label>
+                    <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.45rem', cursor: 'pointer' }}>
+                      <input
+                        type="radio"
+                        name="repeat_kind"
+                        checked={form.repeat_kind === 'standalone'}
+                        onChange={() => {
+                          setPickedCustomer(null);
+                          setPickedVehicle(null);
+                          setForm((f) => ({
+                            ...f,
+                            repeat_kind: 'standalone',
+                            customerId: '',
+                            vehicleId: '',
+                            related_job_id: '',
+                            related_job_search: '',
+                            related_job_summary: '',
+                            related_job_status: '',
+                          }));
+                        }}
+                      />
+                      <span>Standalone (goodwill, not tied to a job)</span>
+                    </label>
+                  </div>
+                </div>
+                {form.repeat_kind !== 'standalone' ? (
                 <div className="form-group" style={{ position: 'relative' }}>
                   <label>Previous workshop job *</label>
                   <p style={{ margin: '0 0 0.5rem', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
@@ -726,6 +839,7 @@ export default function Jobs() {
                     </p>
                   )}
                 </div>
+                ) : null}
                 <div className="form-group">
                   <label>Why has the car come back? *</label>
                   <select
@@ -750,8 +864,15 @@ export default function Jobs() {
                     maxLength={500}
                   />
                 </div>
+                <RepeatResponsiblePicker
+                  users={assignableUsers}
+                  selectedIds={form.responsible_admin_user_ids}
+                  onChange={(ids) => setForm((f) => ({ ...f, responsible_admin_user_ids: ids }))}
+                  required
+                />
                 </>
-              ) : (
+              ) : null}
+              {(!form.is_repeat_job || form.repeat_kind === 'standalone') ? (
                 <>
                   <div className="form-group" style={{ position: 'relative' }}>
                     <label>Vehicle *</label>
@@ -867,13 +988,15 @@ export default function Jobs() {
                     )}
                   </div>
                 </>
-              )}
+              ) : null}
 
               <hr style={{ border: 'none', borderTop: '1px solid var(--border)', margin: '1rem 0' }} />
               <strong style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>Job details</strong>
               {showRepeatVehicleHandover && repeatParentCompleted && (
                 <p style={{ margin: '0.65rem 0 0.75rem', fontSize: '0.82rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
-                  The related job is <strong>complete</strong> — record this visit&apos;s mileage, fuel, and valuables below.
+                  {isStandaloneRepeatForm
+                    ? 'This is a standalone goodwill job — record this visit’s mileage, fuel, and valuables below.'
+                    : 'The related job is complete — record this visit’s mileage, fuel, and valuables below.'}{' '}
                   After you create this job, <strong>test drives</strong> are logged on the job page once mileage in is saved.
                 </p>
               )}

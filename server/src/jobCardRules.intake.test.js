@@ -76,6 +76,30 @@ test('cancelled job without intake is exempt', () => {
   assert.equal(checkJobIntakeHandover(job).ok, true);
 });
 
+test('standalone repeat job needs its own intake', () => {
+  const job = insertJob({ job_number: 'J-STANDALONE-1' });
+  db.prepare(`UPDATE jobs SET is_repeat_job = 1, related_job_id = NULL WHERE id = ?`).run(job.id);
+  const refreshed = db.prepare('SELECT * FROM jobs WHERE id = ?').get(job.id);
+  assert.equal(checkJobIntakeHandover(refreshed).ok, false);
+});
+
+test('linked repeat to an in-progress mother uses the mother intake', () => {
+  const mother = insertJob({
+    job_number: 'J-MOTHER-1',
+    odometer_in: 8000,
+    fuel_in: '1/2',
+    valuables_in_vehicle: JSON.stringify({ notes: 'Laptop' }),
+  });
+  const child = insertJob({ job_number: 'J-MOTHER-1-1' });
+  db.prepare(`UPDATE jobs SET is_repeat_job = 1, related_job_id = ? WHERE id = ?`).run(mother.id, child.id);
+  const refreshed = db
+    .prepare(
+      `SELECT j.*, r.status AS related_job_status FROM jobs j LEFT JOIN jobs r ON r.id = j.related_job_id WHERE j.id = ?`,
+    )
+    .get(child.id);
+  assert.equal(checkJobIntakeHandover(refreshed).ok, true);
+});
+
 test.after(() => {
   rmSync(dir, { recursive: true, force: true });
 });

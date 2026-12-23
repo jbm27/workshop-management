@@ -107,6 +107,7 @@ export default function TeamStats() {
       absentHours: Math.round((absentAnnual + absentSick + absentCompassionate + Number.EPSILON) * 100) / 100,
       errorsMinor: m.reduce((s, r) => s + Number(r.errors_minor || 0), 0),
       errorsMajor: m.reduce((s, r) => s + Number(r.errors_major || 0), 0),
+      repeatWork: Math.round(m.reduce((s, r) => s + Number(r.repeat_work_cost || 0), 0) + Number.EPSILON),
     };
   }, [data]);
 
@@ -247,6 +248,16 @@ export default function TeamStats() {
     }
   };
 
+  const openRepeatWork = async (member) => {
+    setDetailModal({ type: 'repeat', member, rows: [], loading: true, error: '' });
+    try {
+      const out = await api.admin.teamStatsRepeatWork(member.id, { from, to });
+      setDetailModal({ type: 'repeat', member, rows: out.rows || [], total: out.total, loading: false, error: '' });
+    } catch (e) {
+      setDetailModal({ type: 'repeat', member, rows: [], loading: false, error: String(e?.message || 'Could not load repeat work.') });
+    }
+  };
+
   if (!canManage) {
     return (
       <div style={{ padding: '1rem' }}>
@@ -264,7 +275,9 @@ export default function TeamStats() {
         lines that person confirmed as received (combined). <strong>Parts value</strong> is the sum of (quantity ×
         invoice line sale unit price) for those lines — the customer-facing price on the invoice, not supplier cost.
         Lines without a linked invoice item contribute quantity only (no sale value). <strong>Hours worked</strong> is
-        time clocked in on the biometric machine. <strong>Hours logged</strong> comes from time logs on jobs.
+        time clocked in on the biometric machine. <strong>Hours logged</strong> comes from time logs on jobs.{' '}
+        <strong>Repeat work</strong> is that person&apos;s equal share of closed repeat-job costs (open repeats are not
+        counted yet).
       </p>
 
       <form className="card" style={{ marginBottom: '1rem' }} onSubmit={applyFilters}>
@@ -333,7 +346,8 @@ export default function TeamStats() {
           <strong>{totals.absentHoursSickLeave.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong> sick leave,{' '}
           <strong>{totals.absentHoursCompassionateLeave.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong>{' '}
           compassionate leave),{' '}
-          <strong>{totals.errorsMinor}</strong> minor and <strong>{totals.errorsMajor}</strong> major errors.
+          <strong>{totals.errorsMinor}</strong> minor and <strong>{totals.errorsMajor}</strong> major errors,{' '}
+          <strong>{kesWhole(totals.repeatWork)}</strong> repeat work.
         </p>
       )}
 
@@ -383,6 +397,9 @@ export default function TeamStats() {
                 <th>Annual leave</th>
                 <th>Sick leave</th>
                 <th>Compassionate leave</th>
+                <th title="Equal share of internal cost on closed repeat jobs this person was named responsible for">
+                  Repeat work
+                </th>
                 {FEATURES.tips && (
                   <th title="Tips from customers, confirmed in the period (split between the mechanics on the job)">Tips</th>
                 )}
@@ -397,12 +414,12 @@ export default function TeamStats() {
             <tbody>
               {loading && (
                 <tr>
-                  <td colSpan={FEATURES.tips ? 15 : 14}>Loading…</td>
+                  <td colSpan={FEATURES.tips ? 16 : 15}>Loading…</td>
                 </tr>
               )}
               {!loading && data && data.members.length === 0 && (
                 <tr>
-                  <td colSpan={FEATURES.tips ? 15 : 14} className="empty">
+                  <td colSpan={FEATURES.tips ? 16 : 15} className="empty">
                     No team members match the filters.
                   </td>
                 </tr>
@@ -434,6 +451,16 @@ export default function TeamStats() {
                     </td>
                     <td>
                       {Number(r.absent_hours_compassionate_leave || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => openRepeatWork(r)}
+                        title="Equal share of closed repeat jobs this person was named responsible for"
+                      >
+                        {kesWhole(r.repeat_work_cost)}
+                      </button>
                     </td>
                     {FEATURES.tips && (
                       <td style={{ whiteSpace: 'nowrap' }}>{r.tips_total ? `KES ${Number(r.tips_total).toLocaleString()}` : '—'}</td>
@@ -692,7 +719,12 @@ export default function TeamStats() {
         <div className="modal-overlay" onClick={() => setDetailModal(null)}>
           <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 'min(1100px, 95vw)' }}>
             <header>
-              {detailModal.type === 'parts' ? 'Parts received details' : 'Hours details'} —{' '}
+              {detailModal.type === 'parts'
+                ? 'Parts received details'
+                : detailModal.type === 'repeat'
+                  ? 'Repeat work'
+                  : 'Hours details'}{' '}
+              —{' '}
               {detailModal.member.display_name || detailModal.member.username}
               <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: 400, marginTop: '0.25rem' }}>
                 Date filter: {from} to {to}
@@ -710,6 +742,12 @@ export default function TeamStats() {
                   <strong>{partsDetailTotals.qty.toLocaleString(undefined, { maximumFractionDigits: 3 })}</strong>{' '}
                   parts (quantity received),{' '}
                   <strong>{kesWhole(partsDetailTotals.value)}</strong> sale value (same basis as the overview).
+                </p>
+              )}
+              {detailModal.type === 'repeat' && !detailModal.loading && !detailModal.error && (
+                <p style={{ margin: '0 0 0.75rem', fontSize: '0.95rem' }}>
+                  <strong>Period total (this member):</strong> <strong>{kesWhole(detailModal.total)}</strong> — equal
+                  share of closed repeat jobs they were named responsible for. Open repeats are not counted yet.
                 </p>
               )}
               {detailModal.type === 'hours' && !detailModal.loading && !detailModal.error && hoursDetailTotals && (
@@ -754,6 +792,15 @@ export default function TeamStats() {
                         <th>Sale value</th>
                         <th>Job / Vehicle</th>
                       </tr>
+                    ) : detailModal.type === 'repeat' ? (
+                      <tr>
+                        <th>Closed</th>
+                        <th>Job</th>
+                        <th>Type</th>
+                        <th>Job cost</th>
+                        <th>Share</th>
+                        <th>Split</th>
+                      </tr>
                     ) : (
                       <tr>
                         <th>Date</th>
@@ -767,12 +814,12 @@ export default function TeamStats() {
                   <tbody>
                     {detailModal.loading && (
                       <tr>
-                        <td colSpan={detailModal.type === 'parts' ? 7 : 5}>Loading…</td>
+                        <td colSpan={detailModal.type === 'parts' ? 7 : detailModal.type === 'repeat' ? 6 : 5}>Loading…</td>
                       </tr>
                     )}
                     {!detailModal.loading && detailModal.rows.length === 0 && (
                       <tr>
-                        <td colSpan={detailModal.type === 'parts' ? 7 : 5} className="empty">
+                        <td colSpan={detailModal.type === 'parts' ? 7 : detailModal.type === 'repeat' ? 6 : 5} className="empty">
                           No records for this period.
                         </td>
                       </tr>
@@ -787,6 +834,19 @@ export default function TeamStats() {
                           <td>{kesWhole(r.sale_unit_price || 0)}</td>
                           <td>{kesWhole(r.sale_line_value || 0)}</td>
                           <td>{r.job_number || '—'}{r.vehicle_registration ? ` · ${r.vehicle_registration}` : ''}</td>
+                        </tr>
+                      ))}
+                    {!detailModal.loading && detailModal.type === 'repeat' &&
+                      detailModal.rows.map((r) => (
+                        <tr key={`rw-${r.job_id}`}>
+                          <td>{String(r.completed_at || '').slice(0, 10) || '—'}</td>
+                          <td>
+                            <Link to={`/jobs/${r.job_id}`}>{r.job_number || `Job #${r.job_id}`}</Link>
+                          </td>
+                          <td>{r.standalone ? 'Standalone' : 'Linked repeat'}</td>
+                          <td>{kesWhole(r.total_cost)}</td>
+                          <td>{kesWhole(r.share)}</td>
+                          <td>1 / {r.responsible_count}</td>
                         </tr>
                       ))}
                     {!detailModal.loading && detailModal.type === 'hours' &&
