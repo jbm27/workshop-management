@@ -20,12 +20,12 @@ function daysAgo(iso) {
   return `${days} days ago`;
 }
 
+/** Homer's wording (21 Dec 2026). The customer's first name, or "there" if no name is on record. */
 function followUpMessage(job) {
   const first = String(job.customer_name || '').trim().split(/\s+/)[0] || 'there';
-  const car = [job.make, job.model].filter(Boolean).join(' ') || 'car';
   return (
-    `Hi ${first}, this is The Chequered Flag. Just checking in after your ${car} (${job.registration}) was with us. ` +
-    'Is everything running well? Let us know if anything needs a look.'
+    `Hi ${first}, this is Homer from Chequered Flag. Just checking in after your car was with us. ` +
+    'Is everything running well? Let us know if everything is all good.'
   );
 }
 

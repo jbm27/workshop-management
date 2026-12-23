@@ -1469,3 +1469,44 @@ tr.lp-row:hover > td { background: #fafaf8; }
   .fu-table td.fu-action { padding-top: 0.5rem; }
   .fu-table .fu-done { width: 100%; }
 }
+
+/* Gate log (askari's phone): same text size as the Jobs page, compact rows so more cars fit. */
+.gate { max-width: 720px; margin: 0 auto; padding-bottom: 2rem; }
+.gate-title { margin: 0; font-size: 1.5rem; font-weight: 600; }
+.gate-sub { margin: 0; color: var(--text-muted); font-size: 0.85rem; }
+.gate-help { margin: 0.6rem 0 0; padding: 0.45rem 0.7rem; border-radius: var(--radius); background: #e8f0fe; color: #174ea6; font-size: 0.85rem; }
+.gate-search { position: relative; margin-top: 0.6rem; }
+.gate-search input { width: 100%; height: 44px; padding: 0 2.6rem 0 0.75rem; border: 2px solid #171717; border-radius: var(--radius); font-size: 1rem; background: var(--surface); }
+.gate-search input::-webkit-search-cancel-button { display: none; }
+.gate-clear { position: absolute; right: 0.2rem; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border: 0; background: transparent; font-size: 1.4rem; color: var(--text-muted); cursor: pointer; }
+.gate-count { margin: 0.15rem 0 0; font-size: 0.8rem; color: var(--text-muted); }
+.gate-notice { margin: 0.5rem 0 0; padding: 0.5rem 0.75rem; border-radius: var(--radius); background: #ceead6; color: #0d5a2a; font-weight: 600; font-size: 0.9rem; }
+.gate-error { margin: 0; color: #a50e0e; font-weight: 600; font-size: 0.85rem; }
+.gate-error--box { margin-top: 0.5rem; padding: 0.5rem 0.75rem; border-radius: var(--radius); background: #fce8e6; }
+.gate-empty { margin-top: 0.75rem; padding: 1rem; border: 1px dashed var(--border); border-radius: var(--radius); text-align: center; color: var(--text-muted); font-size: 0.9rem; }
+.gate-list { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 0.35rem; }
+.gate-car { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
+.gate-car.is-open { border-color: #171717; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+.gate-car-head { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 0.6rem; padding: 0.45rem 0.75rem; border: 0; background: transparent; text-align: left; cursor: pointer; color: inherit; font-size: 1rem; }
+.gate-car-head:disabled { cursor: default; opacity: 0.6; }
+.gate-car-main { display: grid; min-width: 0; line-height: 1.35; }
+.gate-plate { font-size: 1rem; font-weight: 700; letter-spacing: 0.02em; }
+.gate-car-meta { font-size: 0.85rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gate-car-last { font-size: 0.8rem; color: #3f3f3f; }
+.gate-pill { flex: none; padding: 0.3rem 0.65rem; border-radius: 999px; background: #171717; color: #fff; font-weight: 600; font-size: 0.8rem; }
+.gate-pill--done { background: #ceead6; color: #0d5a2a; }
+.gate-form > * { min-width: 0; }
+.gate-form input { width: 100%; }
+.gate-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.35rem; padding: 0.6rem 0.75rem 0.75rem; background: #f5f5f3; border-top: 1px solid var(--border); }
+.gate-label { font-weight: 600; font-size: 0.85rem; margin-top: 0.15rem; }
+.gate-km { height: 46px; padding: 0 0.75rem; border: 1px solid #c8c8c8; border-radius: var(--radius); font-size: 1.25rem; font-weight: 700; background: #fff; }
+.gate-note { height: 42px; padding: 0 0.75rem; border: 1px solid #c8c8c8; border-radius: var(--radius); background: #fff; font-size: 1rem; }
+.gate-warn { margin: 0; color: #a50e0e; font-weight: 600; font-size: 0.8rem; }
+.gate-fuel { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.3rem; }
+@media (min-width: 560px) { .gate-fuel { grid-template-columns: repeat(9, minmax(0, 1fr)); } }
+.gate-fuel button { min-height: 40px; border: 1px solid #c8c8c8; border-radius: var(--radius); background: #fff; font-weight: 600; font-size: 0.9rem; color: #171717; cursor: pointer; }
+.gate-fuel button.is-on { background: #171717; border-color: #171717; color: #fff; }
+.gate-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; margin-top: 0.3rem; }
+.gate-btn { min-height: 42px; border: 1px solid #c8c8c8; border-radius: var(--radius); background: #fff; font-weight: 600; font-size: 1rem; color: #171717; cursor: pointer; }
+.gate-btn--dark { background: #171717; border-color: #171717; color: #fff; }
+.gate-btn:disabled { opacity: 0.55; }

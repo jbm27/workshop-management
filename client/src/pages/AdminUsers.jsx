@@ -55,6 +55,7 @@ export default function AdminUsers() {
     password: '',
     active: true,
     is_mechanic: false,
+    is_askari: false,
     biometric_pin: '',
     permissions: defaultPermissions(),
   });
@@ -117,6 +118,7 @@ export default function AdminUsers() {
       password: '',
       active: true,
       is_mechanic: false,
+      is_askari: false,
       biometric_pin: '',
       permissions: defaultPermissions(),
     });
@@ -131,6 +133,7 @@ export default function AdminUsers() {
       password: '',
       active: u.active,
       is_mechanic: !!u.is_mechanic,
+      is_askari: !!u.is_askari,
       biometric_pin: u.biometric_pin || '',
       permissions: { ...defaultPermissions(), ...u.permissions },
     });
@@ -138,6 +141,7 @@ export default function AdminUsers() {
   };
 
   const permSummary = (u) => {
+    if (u.is_askari) return 'Askari · Gate log only';
     if (u.is_mechanic) {
       const td = u.permissions?.can_log_test_drives ? ' · Test drives' : '';
       return `Mechanic${td}`;
@@ -168,9 +172,14 @@ export default function AdminUsers() {
         username: form.username.trim(),
         display_name: form.display_name.trim(),
         active: !!form.active,
-        is_mechanic: !!form.is_mechanic,
+        is_mechanic: !form.is_askari && !!form.is_mechanic,
+        is_askari: !!form.is_askari,
         biometric_pin: form.biometric_pin.trim() || null,
-        permissions: form.is_mechanic ? mechanicPermissionsPayload(form.permissions.can_log_test_drives) : form.permissions,
+        permissions: form.is_askari
+          ? mechanicPermissionsPayload(true)
+          : form.is_mechanic
+            ? mechanicPermissionsPayload(form.permissions.can_log_test_drives)
+            : form.permissions,
       };
       if (modal?.mode === 'create') {
         payload.password = form.password;
@@ -418,6 +427,29 @@ export default function AdminUsers() {
                 <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                   <input
                     type="checkbox"
+                    checked={!!form.is_askari}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setForm((prev) =>
+                        checked
+                          ? { ...prev, is_askari: true, is_mechanic: false, permissions: mechanicPermissionsPayload(true) }
+                          : { ...prev, is_askari: false, permissions: defaultPermissions() },
+                      );
+                    }}
+                  />
+                  Askari (Gate log only)
+                </label>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.35rem' }}>
+                  Sees only the <strong>Gate log</strong>: the cars in progress, to write down the mileage and fuel when one
+                  comes back from a test drive. No prices, phone numbers or other pages.
+                </div>
+              </div>
+
+              {!form.is_askari && (
+              <div className="form-group">
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <input
+                    type="checkbox"
                     checked={!!form.is_mechanic}
                     onChange={(e) => {
                       const checked = e.target.checked;
@@ -444,8 +476,9 @@ export default function AdminUsers() {
                   test drives (below), if you allow it.
                 </div>
               </div>
+              )}
 
-              {form.is_mechanic && (
+              {form.is_mechanic && !form.is_askari && (
                 <div className="form-group" style={{ marginTop: '0.75rem' }}>
                   <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem' }}>
                     <input
@@ -470,10 +503,12 @@ export default function AdminUsers() {
                 </div>
               )}
 
-              <div className="card" style={{ padding: '0.75rem', marginTop: '0.75rem', opacity: form.is_mechanic ? 0.45 : 1 }}>
+              <div className="card" style={{ padding: '0.75rem', marginTop: '0.75rem', opacity: form.is_mechanic || form.is_askari ? 0.45 : 1 }}>
                 <div style={{ fontWeight: 600, marginBottom: '0.5rem' }}>Permissions</div>
-                {form.is_mechanic ? (
-                  <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)' }}>Not used while &quot;Mechanic&quot; is enabled.</p>
+                {form.is_mechanic || form.is_askari ? (
+                  <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                    Not used while &quot;{form.is_askari ? 'Askari' : 'Mechanic'}&quot; is enabled.
+                  </p>
                 ) : (
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '0.6rem' }}>
                     {PERMISSION_FIELDS.map((f) => (

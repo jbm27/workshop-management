@@ -46,6 +46,7 @@ function toAdminPayload(row) {
     username: row.username,
     display_name: row.display_name,
     is_mechanic: Number(row.is_mechanic) === 1,
+    is_askari: Number(row.is_askari) === 1,
     permissions: {
       can_create_lpos: Number(row.can_create_lpos) === 1,
       can_create_iprs: Number(row.can_create_iprs) === 1,
@@ -71,7 +72,14 @@ export function requireAdminAuth(req, res, next) {
   const adminRow = adminFromToken(token);
   if (!adminRow) return res.status(401).json({ error: 'Invalid or expired session' });
   req.admin = toAdminPayload(adminRow);
+  if (req.admin.is_askari && !askariMayUse(req)) return res.status(403).json({ error: 'The askari account can only use the Gate log' });
   next();
+}
+
+/** What an askari (gate) account may call: its own login session and the Gate log. */
+export function askariMayUse(req) {
+  const path = `${req.baseUrl || ''}${req.path || ''}`;
+  return /^\/api\/admin\/(me|logout|change-password)$/.test(path) || /^\/api\/jobs\/gate(\/|$)/.test(path);
 }
 
 export function requireAdminPermission(permissionKey) {
@@ -84,7 +92,7 @@ export function requireAdminPermission(permissionKey) {
       if (!adminRow) return res.status(401).json({ error: 'Invalid or expired session' });
       req.admin = toAdminPayload(adminRow);
     }
-    if (req.admin.is_mechanic) return res.status(403).json({ error: 'Forbidden' });
+    if (req.admin.is_mechanic || req.admin.is_askari) return res.status(403).json({ error: 'Forbidden' });
     const ok = Boolean(req.admin.permissions?.[permissionKey]);
     if (!ok) return res.status(403).json({ error: 'Forbidden' });
     next();
@@ -93,7 +101,7 @@ export function requireAdminPermission(permissionKey) {
 
 /** Use after requireAdminAuth — mechanics may not list team members for assignment UIs. */
 export function denyMechanics(req, res, next) {
-  if (req.admin?.is_mechanic) return res.status(403).json({ error: 'Forbidden' });
+  if (req.admin?.is_mechanic || req.admin?.is_askari) return res.status(403).json({ error: 'Forbidden' });
   next();
 }
 

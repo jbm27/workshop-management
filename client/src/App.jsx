@@ -23,10 +23,11 @@ import AdminUsers from './pages/AdminUsers';
 import TeamStats from './pages/TeamStats';
 import TimeLogs from './pages/TimeLogs';
 import AssignedReceipts from './pages/AssignedReceipts';
+import GateLog from './pages/GateLog';
 import { AdminProvider, useAdmin } from './auth/AdminContext';
 
 function isMechanicAllowedPath(pathname) {
-  if (pathname === '/time-logs' || pathname === '/assigned-receipts' || pathname === '/jobs') return true;
+  if (pathname === '/time-logs' || pathname === '/assigned-receipts' || pathname === '/jobs' || pathname === '/gate') return true;
   return /^\/jobs\/\d+$/.test(pathname);
 }
 
@@ -40,6 +41,8 @@ function AppShell({ children }) {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const isMechanic = Boolean(admin?.is_mechanic);
+  const isAskari = Boolean(admin?.is_askari);
+  const canLogTestDrives = Boolean(admin?.permissions?.can_log_test_drives);
   const canViewStores = admin?.permissions?.can_view_stores;
   const canViewLpoIpr = admin?.permissions?.can_view_lpo_ipr;
   const canManageTeamMembers = admin?.permissions?.can_manage_team_members;
@@ -125,12 +128,14 @@ function AppShell({ children }) {
         </button>
         <div className="brand">🏁 Chequered Flag</div>
         <nav>
-          {!isMechanic && (
+          {isAskari && <NavLink to="/gate">Gate log</NavLink>}
+          {!isMechanic && !isAskari && (
             <>
               <NavLink to="/" end>
                 Dashboard
               </NavLink>
               <NavLink to="/jobs">Jobs</NavLink>
+              {canLogTestDrives && <NavLink to="/gate">Gate log</NavLink>}
               <NavLink to="/customers">Customers</NavLink>
               <NavLink to="/vehicles">Vehicles</NavLink>
               <NavLink to="/invoices">Invoices & quotes</NavLink>
@@ -145,11 +150,12 @@ function AppShell({ children }) {
           {isMechanic && (
             <>
               <NavLink to="/jobs">Jobs</NavLink>
+              {canLogTestDrives && <NavLink to="/gate">Gate log</NavLink>}
               <NavLink to="/time-logs">Time logs</NavLink>
             </>
           )}
-          <NavLink to="/assigned-receipts">Assigned parts</NavLink>
-          {!isMechanic && canManageTeamMembers && (
+          {!isAskari && <NavLink to="/assigned-receipts">Assigned parts</NavLink>}
+          {!isMechanic && !isAskari && canManageTeamMembers && (
             <>
               <NavLink to="/admin/team-members">Team members</NavLink>
               {canViewStatsReports !== false && <NavLink to="/admin/team-stats">Team Stats</NavLink>}
@@ -219,6 +225,16 @@ function AdminShell({ location }) {
   // If session is missing/expired, show login in place.
   if (!admin && !isLogin) return <AdminLogin />;
 
+  // Askari (gate) account: the Gate log only.
+  if (admin && admin.is_askari) {
+    if (location.pathname !== '/gate') return <Navigate to="/gate" replace />;
+    return (
+      <AppShell>
+        <GateLog />
+      </AppShell>
+    );
+  }
+
   if (admin && isMechanic && location.pathname === '/') {
     return <Navigate to="/time-logs" replace />;
   }
@@ -279,6 +295,7 @@ function AdminShell({ location }) {
         <Route path="/reports/jobs" element={<JobReports />} />
         <Route path="/time-logs" element={<TimeLogs />} />
         <Route path="/assigned-receipts" element={<AssignedReceipts />} />
+        <Route path="/gate" element={<GateLog />} />
         <Route path="/admin/team-members" element={<AdminUsers />} />
         <Route path="/admin/team-stats" element={<TeamStats />} />
       </Routes>

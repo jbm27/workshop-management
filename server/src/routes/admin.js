@@ -71,6 +71,7 @@ function adminUserRowToPayload(row) {
     biometric_pin: row.biometric_pin || null,
     active: Number(row.active) === 1,
     is_mechanic: Number(row.is_mechanic) === 1,
+    is_askari: Number(row.is_askari) === 1,
     permissions: {
       can_create_lpos: Number(row.can_create_lpos) === 1,
       can_create_iprs: Number(row.can_create_iprs) === 1,
@@ -206,7 +207,7 @@ adminRouter.patch('/workshop-settings', requireAdminPermission('can_manage_team_
 });
 
 adminRouter.post('/users', requireAdminPermission('can_manage_team_members'), (req, res) => {
-  const { username, display_name, password, permissions, is_mechanic, biometric_pin } = req.body || {};
+  const { username, display_name, password, permissions, is_mechanic, is_askari, biometric_pin } = req.body || {};
   if (!username || !String(username).trim()) return res.status(400).json({ error: 'username is required' });
   if (!display_name || !String(display_name).trim()) return res.status(400).json({ error: 'display_name is required' });
   if (!password || !String(password).trim()) return res.status(400).json({ error: 'password is required' });
@@ -222,33 +223,38 @@ adminRouter.post('/users', requireAdminPermission('can_manage_team_members'), (r
   const { salt, hash } = hashPassword(String(password));
 
   const p = permissions || {};
-  const mechanic = Boolean(is_mechanic);
-  const z = mechanic ? 0 : Number(p.can_create_lpos) === 1 ? 1 : Number(p.can_create_lpos) ? 1 : 0;
-  const z2 = mechanic ? 0 : Number(p.can_create_iprs) === 1 ? 1 : Number(p.can_create_iprs) ? 1 : 0;
-  const z3 = mechanic ? 0 : Number(p.can_finalize_lpos) === 1 ? 1 : Number(p.can_finalize_lpos) ? 1 : 0;
-  const z4 = mechanic ? 0 : Number(p.can_finalize_iprs) === 1 ? 1 : Number(p.can_finalize_iprs) ? 1 : 0;
-  const z5 = mechanic ? 0 : Number(p.can_approve_lpo_ipr) === 1 ? 1 : Number(p.can_approve_lpo_ipr) ? 1 : 0;
-  const z6 = mechanic
+  // Askari: no office or mechanic access at all, only logging test drives on the Gate log.
+  const askari = Boolean(is_askari);
+  const mechanic = !askari && Boolean(is_mechanic);
+  const locked = mechanic || askari;
+  const z = locked ? 0 : Number(p.can_create_lpos) === 1 ? 1 : Number(p.can_create_lpos) ? 1 : 0;
+  const z2 = locked ? 0 : Number(p.can_create_iprs) === 1 ? 1 : Number(p.can_create_iprs) ? 1 : 0;
+  const z3 = locked ? 0 : Number(p.can_finalize_lpos) === 1 ? 1 : Number(p.can_finalize_lpos) ? 1 : 0;
+  const z4 = locked ? 0 : Number(p.can_finalize_iprs) === 1 ? 1 : Number(p.can_finalize_iprs) ? 1 : 0;
+  const z5 = locked ? 0 : Number(p.can_approve_lpo_ipr) === 1 ? 1 : Number(p.can_approve_lpo_ipr) ? 1 : 0;
+  const z6 = locked
     ? 0
     : Number(p.can_assign_lpo_ipr_receivers) === 1
       ? 1
       : Number(p.can_assign_lpo_ipr_receivers)
         ? 1
         : 0;
-  const z7 = mechanic ? 0 : Number(p.can_record_invoice_payments) === 1 ? 1 : Number(p.can_record_invoice_payments) ? 1 : 0;
-  const z8 = mechanic ? 0 : Number(p.can_record_supplier_payments) === 1 ? 1 : Number(p.can_record_supplier_payments) ? 1 : 0;
-  const z9 = mechanic ? 0 : Number(p.can_manage_team_members) === 1 ? 1 : Number(p.can_manage_team_members) ? 1 : 0;
-  const z10 = mechanic ? 0 : Number(p.can_view_statistics_reports) === 1 ? 1 : Number(p.can_view_statistics_reports) ? 1 : 0;
-  const z11 = mechanic ? 0 : Number(p.can_view_lpo_ipr) === 1 ? 1 : Number(p.can_view_lpo_ipr) ? 1 : 0;
-  const z12 = mechanic ? 0 : Number(p.can_view_stores) === 1 ? 1 : Number(p.can_view_stores) ? 1 : 0;
-  const canLogTd = mechanic
+  const z7 = locked ? 0 : Number(p.can_record_invoice_payments) === 1 ? 1 : Number(p.can_record_invoice_payments) ? 1 : 0;
+  const z8 = locked ? 0 : Number(p.can_record_supplier_payments) === 1 ? 1 : Number(p.can_record_supplier_payments) ? 1 : 0;
+  const z9 = locked ? 0 : Number(p.can_manage_team_members) === 1 ? 1 : Number(p.can_manage_team_members) ? 1 : 0;
+  const z10 = locked ? 0 : Number(p.can_view_statistics_reports) === 1 ? 1 : Number(p.can_view_statistics_reports) ? 1 : 0;
+  const z11 = locked ? 0 : Number(p.can_view_lpo_ipr) === 1 ? 1 : Number(p.can_view_lpo_ipr) ? 1 : 0;
+  const z12 = locked ? 0 : Number(p.can_view_stores) === 1 ? 1 : Number(p.can_view_stores) ? 1 : 0;
+  const canLogTd = askari
+    ? 1
+    : mechanic
     ? Number(p.can_log_test_drives) === 1
       ? 1
       : 0
     : p.can_log_test_drives === false || Number(p.can_log_test_drives) === 0
       ? 0
       : 1;
-  const canReopen = mechanic
+  const canReopen = locked
     ? 0
     : Number(p.can_reopen_completed_jobs) === 1
       ? 1
@@ -259,13 +265,13 @@ adminRouter.post('/users', requireAdminPermission('can_manage_team_members'), (r
   const row = db.prepare(
     `
       INSERT INTO admin_users
-        (username, display_name, password_salt, password_hash, active, is_mechanic, biometric_pin,
+        (username, display_name, password_salt, password_hash, active, is_mechanic, is_askari, biometric_pin,
          can_create_lpos, can_create_iprs, can_finalize_lpos, can_finalize_iprs,
          can_approve_lpo_ipr, can_assign_lpo_ipr_receivers,
          can_record_invoice_payments, can_record_supplier_payments,
          can_manage_team_members, can_view_statistics_reports, can_view_lpo_ipr, can_view_stores,
          can_log_test_drives, can_reopen_completed_jobs)
-      VALUES (?, ?, ?, ?, 1, ?, ?,
+      VALUES (?, ?, ?, ?, 1, ?, ?, ?,
         ?, ?, ?, ?,
         ?, ?, ?, ?,
         ?, ?, ?, ?,
@@ -277,7 +283,8 @@ adminRouter.post('/users', requireAdminPermission('can_manage_team_members'), (r
     salt,
     hash,
     mechanic ? 1 : 0,
-    pin,
+    askari ? 1 : 0,
+    pin ?? null,
     z,
     z2,
     z3,
@@ -299,7 +306,7 @@ adminRouter.post('/users', requireAdminPermission('can_manage_team_members'), (r
 });
 
 adminRouter.patch('/users/:id', requireAdminPermission('can_manage_team_members'), (req, res) => {
-  const { username, permissions, display_name, password, active, is_mechanic, biometric_pin } = req.body || {};
+  const { username, permissions, display_name, password, active, is_mechanic, is_askari, biometric_pin } = req.body || {};
   const adminId = Number(req.params.id);
   if (!Number.isFinite(adminId) || adminId <= 0) return res.status(400).json({ error: 'Invalid user id' });
 
@@ -326,11 +333,12 @@ adminRouter.patch('/users/:id', requireAdminPermission('can_manage_team_members'
   }
 
   const p = permissions || {};
+  const nextIsAskari = is_askari !== undefined ? (is_askari ? 1 : 0) : Number(current.is_askari) === 1 ? 1 : 0;
   const nextIsMech =
-    is_mechanic !== undefined ? (is_mechanic ? 1 : 0) : Number(current.is_mechanic) === 1 ? 1 : 0;
+    nextIsAskari === 1 ? 0 : is_mechanic !== undefined ? (is_mechanic ? 1 : 0) : Number(current.is_mechanic) === 1 ? 1 : 0;
 
   const next =
-    nextIsMech === 1
+    nextIsMech === 1 || nextIsAskari === 1
       ? {
           can_create_lpos: 0,
           can_create_iprs: 0,
@@ -345,7 +353,9 @@ adminRouter.patch('/users/:id', requireAdminPermission('can_manage_team_members'
           can_view_lpo_ipr: 0,
           can_view_stores: 0,
           can_log_test_drives:
-            p.can_log_test_drives !== undefined ? (p.can_log_test_drives ? 1 : 0) : Number(current.can_log_test_drives) === 1
+            nextIsAskari === 1
+              ? 1
+              : p.can_log_test_drives !== undefined ? (p.can_log_test_drives ? 1 : 0) : Number(current.can_log_test_drives) === 1
               ? 1
               : 0,
           can_reopen_completed_jobs: 0,
@@ -397,6 +407,7 @@ adminRouter.patch('/users/:id', requireAdminPermission('can_manage_team_members'
       display_name = ?,
       active = ?,
       is_mechanic = ?,
+      is_askari = ?,
       biometric_pin = ?,
       password_salt = COALESCE(?, password_salt),
       password_hash = COALESCE(?, password_hash),
@@ -423,6 +434,7 @@ adminRouter.patch('/users/:id', requireAdminPermission('can_manage_team_members'
     updates.display_name,
     updates.active,
     nextIsMech,
+    nextIsAskari,
     nextPin,
     newSalt,
     newHash,
