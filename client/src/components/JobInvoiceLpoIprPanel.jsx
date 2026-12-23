@@ -591,8 +591,9 @@ export default function JobInvoiceLpoIprPanel({ invoice, onInvoiceUpdated, repea
                         style={{ fontSize: '0.8rem', padding: '0.2rem 0.45rem' }}
                         onClick={() => api.invoices.downloadLpoPDF(invoice.id, doc.id)}
                         disabled={Number(doc.approved) !== 1}
+                        title="Print on 108 mm thermal paper"
                       >
-                        Print PDF
+                        Print
                       </button>
                       {Number(doc.approved) !== 1 && (
                         <button
@@ -717,8 +718,9 @@ export default function JobInvoiceLpoIprPanel({ invoice, onInvoiceUpdated, repea
                           style={{ fontSize: '0.8rem', padding: '0.2rem 0.45rem' }}
                           onClick={() => api.invoices.downloadIprPDF(invoice.id, doc.id)}
                           disabled={Number(doc.approved) !== 1}
+                          title="Print on 108 mm thermal paper"
                         >
-                          Print PDF
+                          Print
                         </button>
                         {Number(doc.approved) !== 1 && (
                           <button

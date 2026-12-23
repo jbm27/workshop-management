@@ -740,9 +740,9 @@ export default function Stores() {
                         style={{ fontSize: '0.8rem', padding: '0.2rem 0.45rem' }}
                         onClick={() => api.stock.downloadStockLpoPdf(row.lpo_id)}
                         disabled={Number(row.approved) !== 1}
-                        title={Number(row.approved) !== 1 ? 'Approve the LPO before printing' : undefined}
+                        title={Number(row.approved) !== 1 ? 'Approve the LPO before printing' : 'Print on 108 mm thermal paper'}
                       >
-                        Print PDF
+                        Print
                       </button>
                       <button
                         type="button"

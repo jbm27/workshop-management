@@ -1149,7 +1149,7 @@ export default function InvoiceDetail() {
           <h3 style={{ marginTop: 0 }}>LPO & IPR</h3>
           <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: '0 0 0.75rem' }}>
             LPOs record supplier purchases; IPRs mirror that layout but each line must be a stock item. Save IPRs as draft,
-            then finalise to deduct stock. Print PDFs anytime.
+            then finalise to deduct stock. Print anytime on 108 mm thermal paper.
           </p>
           <JobInvoiceLpoIprPanel invoice={inv} onInvoiceUpdated={setInv} />
         </div>
