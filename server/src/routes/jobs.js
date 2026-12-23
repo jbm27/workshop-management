@@ -4,6 +4,13 @@ import { db } from '../db.js';
 import { requireAdminAuth, requireAdminPermission } from '../auth.js';
 import { parseFleetCustomerIds } from '../fleetAccess.js';
 import { allocateRepeatJobNumber } from '../repeatJobFamily.js';
+import {
+  assertActiveAdminUsers,
+  isStandaloneRepeatJob,
+  loadRepeatJobResponsibles,
+  parseResponsibleAdminUserIds,
+  replaceRepeatJobResponsibles,
+} from '../repeatJobCost.js';
 import { REPEAT_REASONS, isValidRepeatReason, repeatReasonLabel } from '../repeatReasons.js';
 import { getAverageLabourCostPerHour } from '../workshopSettings.js';
 import { syncLabourLinesForJob } from '../jobInvoiceLabour.js';
@@ -70,6 +77,8 @@ const jobDetailSql = `
  */
 function repeatVisitHandoverSuppressed(jobRow) {
   if (Number(jobRow?.is_repeat_job) !== 1) return false;
+  const relId = jobRow.related_job_id != null ? Number(jobRow.related_job_id) : 0;
+  if (!Number.isFinite(relId) || relId <= 0) return false;
   return String(jobRow?.related_job_status) !== 'completed';
 }
 
@@ -180,6 +189,7 @@ function fullJob(jobId) {
        WHERE jm.job_id = ? ORDER BY au.display_name, au.username`,
     )
     .all(jobId);
+  const repeat_responsibles = Number(job.is_repeat_job) === 1 ? loadRepeatJobResponsibles(jobId) : [];
   const tips = !config.features.tips ? [] : db
     .prepare(
       `SELECT t.id, t.amount, t.mpesa_code, t.message, t.status, t.reject_reason, t.created_at, t.reviewed_at,
@@ -205,6 +215,8 @@ function fullJob(jobId) {
     total_labour_hours,
     total_labour_cost,
     labour_cost_locked: hasFrozen,
+    is_standalone_repeat: isStandaloneRepeatJob(job),
+    repeat_responsibles,
   };
   if (repeatVisitHandoverSuppressed(out)) {
     out = {
@@ -312,7 +324,8 @@ jobsRouter.get('/for-repeat-link', requireAdminAuth, (req, res) => {
     FROM jobs j
     JOIN vehicles v ON v.id = j.vehicle_id
     LEFT JOIN customers c ON c.id = j.customer_id
-    WHERE (j.job_number LIKE ? OR IFNULL(v.registration,'') LIKE ? OR IFNULL(v.make,'') LIKE ?
+    WHERE IFNULL(j.is_repeat_job, 0) = 0
+      AND (j.job_number LIKE ? OR IFNULL(v.registration,'') LIKE ? OR IFNULL(v.make,'') LIKE ?
       OR IFNULL(v.model,'') LIKE ? OR IFNULL(c.name,'') LIKE ? OR CAST(j.id AS TEXT) LIKE ?)
     ORDER BY j.created_at DESC, j.id DESC
     LIMIT 80
@@ -330,7 +343,7 @@ jobsRouter.get('/', requireAdminAuth, (req, res) => {
   const paging = parseLimitOffset(req.query, { defaultLimit: 200, maxLimit: 2000 });
   // Board/list only needs these columns — avoid SELECT j.* + per-row task_count (unused by client, expensive).
   const listSelect = `
-    SELECT j.id, j.job_number, j.status, j.description, j.is_repeat_job, j.created_at, j.customer_id, j.vehicle_id,
+    SELECT j.id, j.job_number, j.status, j.description, j.is_repeat_job, j.related_job_id, j.created_at, j.customer_id, j.vehicle_id,
       v.registration, v.make, v.model, c.name as customer_name
   `;
   let sql;
@@ -407,6 +420,19 @@ jobsRouter.put('/:id/repeat-reason', requireAdminAuth, (req, res) => {
     notes,
     job.id,
   );
+  res.json(fullJob(job.id));
+});
+
+/** Body: { admin_user_ids: [..] } — employees whose team stats take an equal share of this repeat job's cost. */
+jobsRouter.put('/:id/repeat-responsibles', requireAdminAuth, (req, res) => {
+  if (!assertNotMechanic(req, res)) return;
+  const job = db.prepare('SELECT id, is_repeat_job FROM jobs WHERE id = ?').get(req.params.id);
+  if (!job) return res.status(404).json({ error: 'Job not found' });
+  if (Number(job.is_repeat_job) !== 1) {
+    return res.status(400).json({ error: 'Only repeat jobs have responsible employees' });
+  }
+  const saved = replaceRepeatJobResponsibles(job.id, req.body?.admin_user_ids, req.admin?.id);
+  if (!saved.ok) return res.status(400).json({ error: saved.error });
   res.json(fullJob(job.id));
 });
 
@@ -1169,43 +1195,58 @@ jobsRouter.post('/', requireAdminAuth, (req, res) => {
   if (!vehicle_id) return res.status(400).json({ error: 'vehicle_id is required' });
   if (!customer_id) return res.status(400).json({ error: 'customer_id is required (bill-to for this job)' });
   const is_repeat_job = req.body?.is_repeat_job === true || Number(req.body?.is_repeat_job) === 1;
+  const standaloneRepeat =
+    is_repeat_job && (req.body?.standalone_repeat === true || Number(req.body?.standalone_repeat) === 1);
   let related_job_id = null;
   if (is_repeat_job) {
-    related_job_id = Number(req.body?.related_job_id);
-    if (!Number.isFinite(related_job_id) || related_job_id <= 0) {
-      return res.status(400).json({ error: 'related_job_id is required when creating a repeat job' });
-    }
-    const rel = db.prepare('SELECT id, status FROM jobs WHERE id = ?').get(related_job_id);
-    if (!rel) return res.status(400).json({ error: 'Related job not found' });
     if (!isValidRepeatReason(String(req.body?.repeat_reason || ''))) {
       return res.status(400).json({ error: 'Choose why the car came back (repeat reason)' });
     }
     if (req.body.repeat_reason === 'other' && !String(req.body?.repeat_reason_notes || '').trim()) {
       return res.status(400).json({ error: 'Add a short note when the repeat reason is Other' });
     }
-    if (String(rel.status) === 'vehicle_released') {
-      return res.status(400).json({
-        error:
-          'Cannot link a repeat job to a job with status Vehicle released. Set that job to In progress while the vehicle is in the workshop.',
-      });
+    const responsibleIds = parseResponsibleAdminUserIds(req.body?.responsible_admin_user_ids);
+    if (!responsibleIds.length) {
+      return res.status(400).json({ error: 'Choose at least one employee responsible for this repeat job' });
     }
-    if (String(rel.status) === 'completed') {
-      const oi = odometer_in != null && odometer_in !== '' ? Number(odometer_in) : NaN;
-      if (!Number.isFinite(oi) || oi < 0) {
-        return res.status(400).json({ error: 'Mileage in (km) is required when the related job is completed.' });
+    const peopleCheck = assertActiveAdminUsers(responsibleIds);
+    if (!peopleCheck.ok) return res.status(400).json({ error: peopleCheck.error });
+    if (!standaloneRepeat) {
+      related_job_id = Number(req.body?.related_job_id);
+      if (!Number.isFinite(related_job_id) || related_job_id <= 0) {
+        return res.status(400).json({ error: 'related_job_id is required when creating a linked repeat job' });
       }
-      if (!fuel_in || !String(fuel_in).trim()) {
-        return res.status(400).json({ error: 'Fuel in is required when the related job is completed.' });
-      }
-      const valStr = valuables_in_vehicle != null ? String(valuables_in_vehicle).trim() : '';
-      if (!valStr) {
+      const rel = db.prepare('SELECT id, status, is_repeat_job FROM jobs WHERE id = ?').get(related_job_id);
+      if (!rel) return res.status(400).json({ error: 'Related job not found' });
+      if (Number(rel.is_repeat_job) === 1) {
         return res.status(400).json({
-          error: 'Valuables (checklist and/or notes) are required when the related job is completed.',
+          error: 'Link the repeat to the original workshop job, not to another repeat visit.',
         });
+      }
+      if (String(rel.status) === 'vehicle_released') {
+        return res.status(400).json({
+          error:
+            'Cannot link a repeat job to a job with status Vehicle released. Set that job to In progress while the vehicle is in the workshop.',
+        });
+      }
+      if (String(rel.status) === 'completed') {
+        const oi = odometer_in != null && odometer_in !== '' ? Number(odometer_in) : NaN;
+        if (!Number.isFinite(oi) || oi < 0) {
+          return res.status(400).json({ error: 'Mileage in (km) is required when the related job is completed.' });
+        }
+        if (!fuel_in || !String(fuel_in).trim()) {
+          return res.status(400).json({ error: 'Fuel in is required when the related job is completed.' });
+        }
+        const valStr = valuables_in_vehicle != null ? String(valuables_in_vehicle).trim() : '';
+        if (!valStr) {
+          return res.status(400).json({
+            error: 'Valuables (checklist and/or notes) are required when the related job is completed.',
+          });
+        }
       }
     }
   }
-  let job_number = is_repeat_job ? allocateRepeatJobNumber(related_job_id) : nextJobNumber();
+  let job_number = is_repeat_job && related_job_id ? allocateRepeatJobNumber(related_job_id) : nextJobNumber();
   const insertJob = db.prepare(`
     INSERT INTO jobs (job_number, vehicle_id, customer_id, description, notes, order_number, odometer_in, odometer_out, fuel_in, fuel_out, valuables_in_vehicle, due_date, status, is_repeat_job, related_job_id)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'in_progress', ?, ?)
@@ -1227,12 +1268,13 @@ jobsRouter.post('/', requireAdminAuth, (req, res) => {
         valuables_in_vehicle || null,
         due_date || null,
         is_repeat_job ? 1 : 0,
-        is_repeat_job ? related_job_id : null,
+        is_repeat_job && related_job_id ? related_job_id : null,
       );
       break;
     } catch (e) {
       const unique =
         is_repeat_job &&
+        related_job_id &&
         e &&
         (e.code === 'SQLITE_CONSTRAINT_UNIQUE' || String(e?.message || '').toLowerCase().includes('unique'));
       if (unique && attempt < 7) {
@@ -1249,10 +1291,18 @@ jobsRouter.post('/', requireAdminAuth, (req, res) => {
       String(req.body?.repeat_reason_notes || '').trim().slice(0, 500) || null,
       jobId,
     );
+    const savedPeople = replaceRepeatJobResponsibles(
+      jobId,
+      req.body?.responsible_admin_user_ids,
+      req.admin?.id,
+    );
+    if (!savedPeople.ok) return res.status(400).json({ error: savedPeople.error });
     ensureRepeatJobCostInvoice(jobId, customer_id, vehicle_id);
-    const motherFull = db.prepare('SELECT * FROM jobs WHERE id = ?').get(related_job_id);
-    if (motherFull) {
-      syncMirroredRepeatJobsToMother(related_job_id, motherFull.status, motherFull);
+    if (related_job_id) {
+      const motherFull = db.prepare('SELECT * FROM jobs WHERE id = ?').get(related_job_id);
+      if (motherFull) {
+        syncMirroredRepeatJobsToMother(related_job_id, motherFull.status, motherFull);
+      }
     }
   }
   if (Array.isArray(tasks) && tasks.length) {

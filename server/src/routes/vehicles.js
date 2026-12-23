@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import { db } from '../db.js';
 import { requireAdminAuth } from '../auth.js';
-import { computeInvoiceFinancials, pct } from '../invoiceFinancials.js';
+import { financialsForInvoice, loadInvoiceItemsByInvoiceIds, loadUnlinkedLpoIprCostByInvoiceIds, pct } from '../invoiceFinancials.js';
+import { isStandaloneRepeatJob } from '../repeatJobCost.js';
 import { refreshInvoiceTotalsFromLineItems } from '../jobInvoiceLabour.js';
-import { collectRepeatJobIdsUnderRoot, loadInvoiceItemsByInvoiceIds } from './reports.js';
+import { collectRepeatJobIdsUnderRoot } from './reports.js';
 import { appendLimitOffset, parseLimitOffset } from '../listQuery.js';
 
 export const vehiclesRouter = Router();
@@ -41,6 +42,7 @@ vehiclesRouter.get('/:id/service-history', requireAdminAuth, (req, res) => {
     `)
     .all(vehicle.id);
   const primaryJobs = allJobs.filter((j) => Number(j.is_repeat_job) !== 1);
+  const standaloneJobs = allJobs.filter((j) => isStandaloneRepeatJob(j));
 
   const timeLogsFor = db.prepare(`
     SELECT tl.admin_user_id, COALESCE(au.display_name, au.username, 'Unknown') AS name, SUM(tl.hours) AS hours
@@ -56,7 +58,7 @@ vehiclesRouter.get('/:id/service-history', requireAdminAuth, (req, res) => {
   const partCounts = new Map(); // part description -> times fitted
   let prevOdo = null;
 
-  const rows = primaryJobs.map((j) => {
+  const billedRows = primaryJobs.map((j) => {
     const repeatIds = collectRepeatJobIdsUnderRoot(j.id);
     const jobIds = [j.id, ...repeatIds];
 
@@ -65,15 +67,15 @@ vehiclesRouter.get('/:id/service-history', requireAdminAuth, (req, res) => {
       const t = refreshInvoiceTotalsFromLineItems(inv.id);
       if (t) Object.assign(inv, t);
     }
-    const itemsByInv = loadInvoiceItemsByInvoiceIds(
-      jobIds.map((id) => invoiceFor.get(id)?.id).filter(Boolean),
-    );
+    const invIds = jobIds.map((id) => invoiceFor.get(id)?.id).filter(Boolean);
+    const itemsByInv = loadInvoiceItemsByInvoiceIds(invIds);
+    const unlinkedByInv = loadUnlinkedLpoIprCostByInvoiceIds(invIds);
     const items = inv ? itemsByInv.get(inv.id) || [] : [];
-    const fin = computeInvoiceFinancials(inv || null, items);
+    const fin = financialsForInvoice(inv || null, itemsByInv, unlinkedByInv);
     let repeatCost = 0;
     for (const rid of repeatIds) {
       const rInv = invoiceFor.get(rid);
-      if (rInv) repeatCost += Number(computeInvoiceFinancials(rInv, itemsByInv.get(rInv.id) || []).total_cost) || 0;
+      if (rInv) repeatCost += Number(financialsForInvoice(rInv, itemsByInv, unlinkedByInv).total_cost) || 0;
     }
     const totalCost = (Number(fin.total_cost) || 0) + repeatCost;
     const revenue = Number(fin.revenue) || 0;
@@ -138,6 +140,7 @@ vehiclesRouter.get('/:id/service-history', requireAdminAuth, (req, res) => {
       main_mechanic: mechanics[0]?.name || null,
       mechanics,
       repeat_visits: repeatIds.length,
+      is_standalone_repeat: false,
       quote_total: quote ? round2(quote.total) : null,
       invoice_id: inv?.id ?? null,
       invoice_number: inv?.invoice_number ?? null,
@@ -159,6 +162,76 @@ vehiclesRouter.get('/:id/service-history', requireAdminAuth, (req, res) => {
       });
     }
     return row;
+  });
+
+  const standaloneRows = standaloneJobs.map((j) => {
+    const inv = invoiceFor.get(j.id);
+    if (inv) {
+      const t = refreshInvoiceTotalsFromLineItems(inv.id);
+      if (t) Object.assign(inv, t);
+    }
+    const invIds = inv ? [inv.id] : [];
+    const itemsByInv = loadInvoiceItemsByInvoiceIds(invIds);
+    const unlinkedByInv = loadUnlinkedLpoIprCostByInvoiceIds(invIds);
+    const fin = financialsForInvoice(inv || null, itemsByInv, unlinkedByInv);
+    const cost = Number(fin.total_cost) || 0;
+    const byMech = new Map();
+    for (const r of timeLogsFor.all(j.id)) {
+      byMech.set(r.name, (byMech.get(r.name) || 0) + (Number(r.hours) || 0));
+    }
+    const mechanics = [...byMech.entries()]
+      .map(([name, hours]) => ({ name, hours: round2(hours) }))
+      .sort((a, b) => b.hours - a.hours);
+    for (const m of mechanics) mechanicHours.set(m.name, (mechanicHours.get(m.name) || 0) + m.hours);
+    const tasks = tasksFor.all(j.id);
+    const row = {
+      job_id: j.id,
+      job_number: j.job_number,
+      status: j.status,
+      customer_name: j.customer_name,
+      date_in: j.created_at,
+      date_out: j.completed_at || j.vehicle_released_at || null,
+      odometer_in: j.odometer_in != null ? Number(j.odometer_in) : null,
+      odometer_out: j.odometer_out != null ? Number(j.odometer_out) : null,
+      km_since_previous: null,
+      description: j.description,
+      tasks: tasks.map((t) => t.description).filter(Boolean),
+      parts: [],
+      parts_count: 0,
+      parts_revenue: null,
+      labour_revenue: null,
+      labour_hours: round2(mechanics.reduce((s, m) => s + m.hours, 0)),
+      main_mechanic: mechanics[0]?.name || null,
+      mechanics,
+      repeat_visits: 0,
+      is_standalone_repeat: true,
+      quote_total: null,
+      invoice_id: inv?.id ?? null,
+      invoice_number: inv?.invoice_number ?? null,
+      invoice_total: null,
+      revenue_ex_vat: null,
+      paid: null,
+      balance: null,
+      vehicle_tested: Boolean(j.vehicle_tested_at),
+      customer_rating: j.customer_rating != null ? Number(j.customer_rating) : null,
+    };
+    if (showProfit) {
+      Object.assign(row, {
+        parts_cost: null,
+        labour_cost: null,
+        repeat_visit_cost: round2(cost),
+        total_cost: null,
+        profit: null,
+        profit_margin_pct: null,
+      });
+    }
+    return row;
+  });
+
+  const rows = [...billedRows, ...standaloneRows].sort((a, b) => {
+    const ta = Date.parse(String(a.date_in || '').replace(' ', 'T')) || 0;
+    const tb = Date.parse(String(b.date_in || '').replace(' ', 'T')) || 0;
+    return ta - tb || a.job_id - b.job_id;
   });
 
   const sum = (k) => round2(rows.reduce((s, r) => s + (Number(r[k]) || 0), 0));

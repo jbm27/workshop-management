@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { api } from '../api';
 import { REPEAT_REASONS, repeatReasonLabel } from '../utils/repeatReasons';
+import RepeatResponsiblePicker from '../components/RepeatResponsiblePicker';
 import JobInvoiceLpoIprPanel from '../components/JobInvoiceLpoIprPanel';
 import JobAttachments from '../components/JobAttachments';
 import InvoiceLineVatSelect from '../components/InvoiceLineVatSelect';
@@ -411,6 +412,46 @@ function RepeatReasonEditor({ job, canEdit, onSaved }) {
       <button type="button" className="btn" onClick={() => setEditing(false)} disabled={busy}>
         Cancel
       </button>
+    </div>
+  );
+}
+
+function RepeatResponsibleEditor({ job, canEdit, onSaved }) {
+  const [users, setUsers] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const selected = (job.repeat_responsibles || []).map((u) => u.id);
+  useEffect(() => {
+    if (!canEdit) return undefined;
+    api.admin.users
+      .assignable()
+      .then((rows) => setUsers(rows || []))
+      .catch(() => setUsers([]));
+    return undefined;
+  }, [canEdit]);
+  const save = async (ids) => {
+    if (!ids.length) return alert('Choose at least one employee responsible for this repeat job.');
+    setBusy(true);
+    try {
+      onSaved(await api.jobs.setRepeatResponsibles(job.id, ids));
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!canEdit) {
+    return (
+      <div className="repeat-reason" style={{ marginTop: '0.85rem' }}>
+        <span className="repeat-reason-label">Responsible:</span>{' '}
+        {selected.length
+          ? (job.repeat_responsibles || []).map((u) => u.display_name || u.username).join(', ')
+          : 'Not recorded'}
+      </div>
+    );
+  }
+  return (
+    <div style={{ marginTop: '0.85rem' }}>
+      <RepeatResponsiblePicker users={users} selectedIds={selected} onChange={save} disabled={busy} />
     </div>
   );
 }
@@ -1673,8 +1714,11 @@ export default function JobDetail() {
 
   const isRepeatJob = Number(job.is_repeat_job) === 1;
   const relatedJobId = job.related_job_id != null ? Number(job.related_job_id) : null;
+  const isStandaloneRepeat = Boolean(job.is_standalone_repeat) || (isRepeatJob && !relatedJobId);
   const showRepeatVisitHandover =
-    !isRepeatJob || (job.repeat_parent_completed ?? String(job.related_job_status) === 'completed');
+    !isRepeatJob ||
+    isStandaloneRepeat ||
+    (job.repeat_parent_completed ?? String(job.related_job_status) === 'completed');
 
   const testDrivesList = showRepeatVisitHandover ? job.test_drives || [] : [];
   const mileageInLocked =
@@ -2170,7 +2214,9 @@ export default function JobDetail() {
                       </Link>
                       .
                     </>
-                  ) : null}
+                  ) : (
+                    <>This is a standalone goodwill job.</>
+                  )}
                 </p>
               ) : (
                 <>
@@ -2255,30 +2301,36 @@ export default function JobDetail() {
                   estimates (labour from time logs × rate).
                 </p>
                 <dl style={{ margin: 0, display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                  {!isStandaloneRepeat && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
+                      <dt style={{ margin: 0, color: 'var(--text-muted)' }}>Revenue</dt>
+                      <dd style={{ margin: 0, fontWeight: 600, textAlign: 'right' }}>{formatKes(jobReport.revenue)}</dd>
+                    </div>
+                  )}
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
-                    <dt style={{ margin: 0, color: 'var(--text-muted)' }}>Revenue</dt>
-                    <dd style={{ margin: 0, fontWeight: 600, textAlign: 'right' }}>{formatKes(jobReport.revenue)}</dd>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
-                    <dt style={{ margin: 0, color: 'var(--text-muted)' }}>Total cost</dt>
+                    <dt style={{ margin: 0, color: 'var(--text-muted)' }}>{isStandaloneRepeat ? 'Repeat job cost' : 'Total cost'}</dt>
                     <dd style={{ margin: 0, fontWeight: 600, textAlign: 'right' }}>{formatKes(jobReport.totalCost)}</dd>
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
-                    <dt style={{ margin: 0, color: 'var(--text-muted)' }}>Profit</dt>
-                    <dd style={{ margin: 0, fontWeight: 600, textAlign: 'right' }}>{formatKes(jobReport.profit)}</dd>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
-                    <dt style={{ margin: 0, color: 'var(--text-muted)' }}>Profit margin</dt>
-                    <dd style={{ margin: 0, fontWeight: 600, textAlign: 'right' }}>{formatMarginPct(jobReport.profitMarginPct)}</dd>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
-                    <dt style={{ margin: 0, color: 'var(--text-muted)' }}>Labour margin</dt>
-                    <dd style={{ margin: 0, fontWeight: 600, textAlign: 'right' }}>{formatMarginPct(jobReport.labourMarginPct)}</dd>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
-                    <dt style={{ margin: 0, color: 'var(--text-muted)' }}>Spares margin</dt>
-                    <dd style={{ margin: 0, fontWeight: 600, textAlign: 'right' }}>{formatMarginPct(jobReport.sparesMarginPct)}</dd>
-                  </div>
+                  {!isStandaloneRepeat && (
+                    <>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
+                        <dt style={{ margin: 0, color: 'var(--text-muted)' }}>Profit</dt>
+                        <dd style={{ margin: 0, fontWeight: 600, textAlign: 'right' }}>{formatKes(jobReport.profit)}</dd>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
+                        <dt style={{ margin: 0, color: 'var(--text-muted)' }}>Profit margin</dt>
+                        <dd style={{ margin: 0, fontWeight: 600, textAlign: 'right' }}>{formatMarginPct(jobReport.profitMarginPct)}</dd>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
+                        <dt style={{ margin: 0, color: 'var(--text-muted)' }}>Labour margin</dt>
+                        <dd style={{ margin: 0, fontWeight: 600, textAlign: 'right' }}>{formatMarginPct(jobReport.labourMarginPct)}</dd>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
+                        <dt style={{ margin: 0, color: 'var(--text-muted)' }}>Spares margin</dt>
+                        <dd style={{ margin: 0, fontWeight: 600, textAlign: 'right' }}>{formatMarginPct(jobReport.sparesMarginPct)}</dd>
+                      </div>
+                    </>
+                  )}
                 </dl>
               </>
             )}
@@ -2639,7 +2691,12 @@ export default function JobDetail() {
                   </>
                 ) : null}
               </>
-            ) : null}
+            ) : (
+              <>
+                Standalone goodwill job — not tied to another workshop job. It appears as its own row on job reports,
+                with no profit figures.
+              </>
+            )}
           </p>
           <RepeatReasonEditor
             key={`${job.repeat_reason || ''}|${job.repeat_reason_notes || ''}`}
@@ -2649,6 +2706,13 @@ export default function JobDetail() {
               setJob((j) =>
                 j ? { ...j, repeat_reason: full.repeat_reason, repeat_reason_notes: full.repeat_reason_notes, repeat_reason_label: full.repeat_reason_label } : j,
               )
+            }
+          />
+          <RepeatResponsibleEditor
+            job={job}
+            canEdit={!isMechanic}
+            onSaved={(full) =>
+              setJob((j) => (j ? { ...j, repeat_responsibles: full.repeat_responsibles } : j))
             }
           />
         </div>

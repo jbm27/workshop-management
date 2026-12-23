@@ -2,7 +2,12 @@ import { repeatReasonLabel } from '../repeatReasons.js';
 import { Router } from 'express';
 import { db } from '../db.js';
 import { requireAdminPermission } from '../auth.js';
-import { computeInvoiceFinancials, pct } from '../invoiceFinancials.js';
+import {
+  financialsForInvoice,
+  loadInvoiceItemsByInvoiceIds,
+  loadUnlinkedLpoIprCostByInvoiceIds,
+} from '../invoiceFinancials.js';
+import { isStandaloneRepeatJob } from '../repeatJobCost.js';
 
 export const reportsRouter = Router();
 
@@ -176,14 +181,10 @@ function emptyJobsFinancialSummary() {
     avg_job_bay_days: null,
     avg_time_to_quote_hours: null,
     sum_revenue: 0,
-    sum_total_cost: 0,
     sum_profit: 0,
     profit_margin_pct: null,
-    sum_spares_cost: 0,
-    sum_spares_revenue: 0,
     avg_spares_margin_pct: null,
-    sum_labour_cost: 0,
-    sum_labour_revenue: 0,
+    avg_stores_margin_pct: null,
     avg_labour_margin_pct: null,
     sum_repeat_job_costs: 0,
     avg_customer_rating: null,
@@ -191,35 +192,7 @@ function emptyJobsFinancialSummary() {
   };
 }
 
-export function loadInvoiceItemsByInvoiceIds(invIds) {
-  const itemsByInvoice = new Map();
-  if (!invIds.length) return itemsByInvoice;
-  const iph = invIds.map(() => '?').join(',');
-  const itemRows = db
-    .prepare(
-      `
-    SELECT
-      ii.id,
-      ii.invoice_id,
-      ii.description,
-      ii.quantity,
-      ii.unit_price,
-      ii.purchase_price,
-      ii.type,
-      (SELECT COALESCE(SUM(ll.quantity * ll.unit_cost), 0) FROM lpo_lines ll WHERE ll.invoice_item_id = ii.id) AS lpo_allocated_cost,
-      (SELECT COALESCE(SUM(il.quantity * il.unit_cost), 0) FROM ipr_lines il WHERE il.invoice_item_id = ii.id) AS ipr_allocated_cost
-    FROM invoice_items ii
-    WHERE ii.invoice_id IN (${iph})
-  `,
-    )
-    .all(...invIds);
-  for (const row of itemRows) {
-    const id = row.invoice_id;
-    if (!itemsByInvoice.has(id)) itemsByInvoice.set(id, []);
-    itemsByInvoice.get(id).push(row);
-  }
-  return itemsByInvoice;
-}
+export { loadInvoiceItemsByInvoiceIds };
 
 /** Jobs in a date window with invoice P&L (same basis as the job card Job Report). */
 reportsRouter.get('/jobs-financial', (req, res) => {
@@ -268,10 +241,12 @@ reportsRouter.get('/jobs-financial', (req, res) => {
     )
     .all(...params);
 
-  /** Primary (non-repeat) jobs only — repeat visit costs roll into the mother row. */
+  /** Workshop jobs plus standalone goodwill repeats (linked repeats roll into the mother row). */
   const primaryJobs = jobs.filter((j) => Number(j.is_repeat_job) !== 1);
+  const standaloneJobs = jobs.filter((j) => isStandaloneRepeatJob(j));
+  const reportJobs = [...primaryJobs, ...standaloneJobs];
 
-  if (!primaryJobs.length) {
+  if (!reportJobs.length) {
     return res.json({
       date_basis: basis,
       from,
@@ -282,6 +257,7 @@ reportsRouter.get('/jobs-financial', (req, res) => {
   }
 
   const primaryIds = primaryJobs.map((j) => j.id);
+  const standaloneIds = standaloneJobs.map((j) => j.id);
   const repeatIds = [];
   const repeatIdsByRoot = new Map();
   for (const rootId of primaryIds) {
@@ -290,11 +266,11 @@ reportsRouter.get('/jobs-financial', (req, res) => {
     for (const cid of childIds) repeatIds.push(cid);
   }
 
-  const allJobIdsForInvoices = [...new Set([...primaryIds, ...repeatIds])];
+  const allJobIdsForInvoices = [...new Set([...primaryIds, ...standaloneIds, ...repeatIds])];
   const placeholders = allJobIdsForInvoices.map(() => '?').join(',');
-  const invoices = db
-    .prepare(`SELECT * FROM invoices WHERE type = 'invoice' AND job_id IN (${placeholders})`)
-    .all(...allJobIdsForInvoices);
+  const invoices = allJobIdsForInvoices.length
+    ? db.prepare(`SELECT * FROM invoices WHERE type = 'invoice' AND job_id IN (${placeholders})`).all(...allJobIdsForInvoices)
+    : [];
 
   const invByJob = new Map();
   for (const inv of invoices) {
@@ -302,6 +278,7 @@ reportsRouter.get('/jobs-financial', (req, res) => {
   }
 
   const itemsByInvoice = loadInvoiceItemsByInvoiceIds(invoices.map((i) => i.id));
+  const unlinkedByInvoice = loadUnlinkedLpoIprCostByInvoiceIds(invoices.map((i) => i.id));
 
   const linkedRepeatCostsByRoot = new Map();
   const repeatVisitsByRoot = new Map();
@@ -313,39 +290,36 @@ reportsRouter.get('/jobs-financial', (req, res) => {
       childInfo.set(r.id, r);
     }
   }
+  function noteRepeatReason(reason, cost) {
+    const key = reason || 'not_recorded';
+    const t = repeatReasonTotals.get(key) || { reason: key, label: repeatReasonLabel(reason), count: 0, cost: 0 };
+    t.count += 1;
+    t.cost += cost;
+    repeatReasonTotals.set(key, t);
+  }
   for (const rootId of primaryIds) {
     let sum = 0;
     const visits = [];
     for (const cid of repeatIdsByRoot.get(rootId) || []) {
       const inv = invByJob.get(cid);
-      const items = inv ? itemsByInvoice.get(inv.id) || [] : [];
-      const finChild = computeInvoiceFinancials(inv || null, items);
+      const finChild = financialsForInvoice(inv || null, itemsByInvoice, unlinkedByInvoice);
       const cost = Number(finChild.total_cost) || 0;
       sum += cost;
       const info = childInfo.get(cid) || {};
-      const key = info.repeat_reason || 'not_recorded';
-      visits.push({ job_id: cid, job_number: info.job_number, repeat_reason: info.repeat_reason || null, repeat_reason_label: repeatReasonLabel(info.repeat_reason), cost: Math.round(cost * 100) / 100 });
-      const t = repeatReasonTotals.get(key) || { reason: key, label: repeatReasonLabel(info.repeat_reason), count: 0, cost: 0 };
-      t.count += 1;
-      t.cost += cost;
-      repeatReasonTotals.set(key, t);
+      visits.push({
+        job_id: cid,
+        job_number: info.job_number,
+        repeat_reason: info.repeat_reason || null,
+        repeat_reason_label: repeatReasonLabel(info.repeat_reason),
+        cost: Math.round(cost * 100) / 100,
+      });
+      noteRepeatReason(info.repeat_reason, cost);
     }
     linkedRepeatCostsByRoot.set(rootId, sum);
     repeatVisitsByRoot.set(rootId, visits);
   }
 
-  const rows = primaryJobs.map((j) => {
-    const inv = invByJob.get(j.id);
-    const items = inv ? itemsByInvoice.get(inv.id) || [] : [];
-    const fin = computeInvoiceFinancials(inv || null, items);
-    const timeToQuote = timeToQuoteHours(j.created_at, j.quote_prepared_at);
-    const bayDays = jobBayDays(j.created_at, j.vehicle_released_at, j.completed_at);
-    const repeatJobCosts = Number(linkedRepeatCostsByRoot.get(j.id)) || 0;
-    const ownCost = Number(fin.total_cost) || 0;
-    const totalCost = ownCost + repeatJobCosts;
-    const revenue = Number(fin.revenue) || 0;
-    const profit = revenue - totalCost;
-    const profitMarginPct = pct(profit, revenue);
+  function baseRow(j) {
     return {
       job_id: j.id,
       job_number: j.job_number,
@@ -355,35 +329,70 @@ reportsRouter.get('/jobs-financial', (req, res) => {
       vehicle_released_at: j.vehicle_released_at ?? null,
       work_stopped_at: workStoppedAtIso(j.vehicle_released_at, j.completed_at),
       quote_prepared_at: j.quote_prepared_at ?? null,
-      time_to_quote_hours: timeToQuote,
-      job_bay_days: bayDays,
+      time_to_quote_hours: timeToQuoteHours(j.created_at, j.quote_prepared_at),
+      job_bay_days: jobBayDays(j.created_at, j.vehicle_released_at, j.completed_at),
       customer_name: j.customer_name,
       vehicle_label: [j.registration, j.make, j.model].filter(Boolean).join(' '),
       customer_rating: j.customer_rating != null ? Number(j.customer_rating) : null,
+    };
+  }
+
+  const primaryRows = primaryJobs.map((j) => {
+    const inv = invByJob.get(j.id);
+    const fin = financialsForInvoice(inv || null, itemsByInvoice, unlinkedByInvoice);
+    const repeatJobCosts = Number(linkedRepeatCostsByRoot.get(j.id)) || 0;
+    const ownCost = Number(fin.total_cost) || 0;
+    const totalCost = ownCost + repeatJobCosts;
+    const revenue = Number(fin.revenue) || 0;
+    const profit = revenue - totalCost;
+    return {
+      ...baseRow(j),
+      is_standalone_repeat: false,
       has_invoice: Boolean(inv),
       invoice_number: inv?.invoice_number ?? null,
-      revenue,
-      labour_cost: Math.round((Number(fin.labour_cost) || 0) * 100) / 100,
-      labour_revenue: Math.round((Number(fin.labour_revenue) || 0) * 100) / 100,
+      revenue: Math.round(revenue * 100) / 100,
       labour_margin_pct: fin.labour_margin_pct,
-      spares_cost: Math.round((Number(fin.spares_cost) || 0) * 100) / 100,
-      spares_revenue: Math.round((Number(fin.spares_revenue) || 0) * 100) / 100,
       spares_margin_pct: fin.spares_margin_pct,
+      stores_margin_pct: fin.stores_margin_pct,
       repeat_job_costs: Math.round(repeatJobCosts * 100) / 100,
       repeat_visits: repeatVisitsByRoot.get(j.id) || [],
-      total_cost: Math.round(totalCost * 100) / 100,
       profit: Math.round(profit * 100) / 100,
-      profit_margin_pct: profitMarginPct,
+      profit_margin_pct: revenue > 0 ? (profit / revenue) * 100 : null,
     };
   });
 
-  const sumRevenue = rows.reduce((s, r) => s + (Number(r.revenue) || 0), 0);
-  const sumTotalCost = rows.reduce((s, r) => s + (Number(r.total_cost) || 0), 0);
-  const sumProfit = rows.reduce((s, r) => s + (Number(r.profit) || 0), 0);
-  const sumSparesCost = rows.reduce((s, r) => s + (Number(r.spares_cost) || 0), 0);
-  const sumSparesRevenue = rows.reduce((s, r) => s + (Number(r.spares_revenue) || 0), 0);
-  const sumLabourCost = rows.reduce((s, r) => s + (Number(r.labour_cost) || 0), 0);
-  const sumLabourRevenue = rows.reduce((s, r) => s + (Number(r.labour_revenue) || 0), 0);
+  const standaloneRows = standaloneJobs.map((j) => {
+    const inv = invByJob.get(j.id);
+    const fin = financialsForInvoice(inv || null, itemsByInvoice, unlinkedByInvoice);
+    const cost = Number(fin.total_cost) || 0;
+    noteRepeatReason(j.repeat_reason, cost);
+    return {
+      ...baseRow(j),
+      is_standalone_repeat: true,
+      has_invoice: Boolean(inv),
+      invoice_number: inv?.invoice_number ?? null,
+      revenue: null,
+      labour_margin_pct: null,
+      spares_margin_pct: null,
+      stores_margin_pct: null,
+      repeat_job_costs: Math.round(cost * 100) / 100,
+      repeat_visits: [],
+      repeat_reason: j.repeat_reason || null,
+      repeat_reason_label: repeatReasonLabel(j.repeat_reason),
+      profit: null,
+      profit_margin_pct: null,
+    };
+  });
+
+  const rows = [...primaryRows, ...standaloneRows].sort((a, b) => {
+    const ta = Date.parse(String(a.created_at || '').replace(' ', 'T')) || 0;
+    const tb = Date.parse(String(b.created_at || '').replace(' ', 'T')) || 0;
+    return tb - ta || b.job_id - a.job_id;
+  });
+
+  const billed = rows.filter((r) => !r.is_standalone_repeat);
+  const sumRevenue = billed.reduce((s, r) => s + (Number(r.revenue) || 0), 0);
+  const sumProfit = billed.reduce((s, r) => s + (Number(r.profit) || 0), 0);
   const sumRepeatJobCosts = rows.reduce((s, r) => s + (Number(r.repeat_job_costs) || 0), 0);
 
   const summary = {
@@ -391,15 +400,11 @@ reportsRouter.get('/jobs-financial', (req, res) => {
     avg_job_bay_days: meanFinite(rows.map((r) => r.job_bay_days)),
     avg_time_to_quote_hours: meanFinite(rows.map((r) => r.time_to_quote_hours)),
     sum_revenue: Math.round(sumRevenue * 100) / 100,
-    sum_total_cost: Math.round(sumTotalCost * 100) / 100,
     sum_profit: Math.round(sumProfit * 100) / 100,
     profit_margin_pct: sumRevenue > 0 ? (sumProfit / sumRevenue) * 100 : null,
-    sum_spares_cost: Math.round(sumSparesCost * 100) / 100,
-    sum_spares_revenue: Math.round(sumSparesRevenue * 100) / 100,
-    avg_spares_margin_pct: meanFinite(rows.map((r) => r.spares_margin_pct)),
-    sum_labour_cost: Math.round(sumLabourCost * 100) / 100,
-    sum_labour_revenue: Math.round(sumLabourRevenue * 100) / 100,
-    avg_labour_margin_pct: meanFinite(rows.map((r) => r.labour_margin_pct)),
+    avg_spares_margin_pct: meanFinite(billed.map((r) => r.spares_margin_pct)),
+    avg_stores_margin_pct: meanFinite(billed.map((r) => r.stores_margin_pct)),
+    avg_labour_margin_pct: meanFinite(billed.map((r) => r.labour_margin_pct)),
     sum_repeat_job_costs: Math.round(sumRepeatJobCosts * 100) / 100,
     avg_customer_rating: meanFinite(rows.map((r) => r.customer_rating)),
     repeat_reasons: [...repeatReasonTotals.values()]

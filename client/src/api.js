@@ -105,6 +105,13 @@ export const api = {
       const qs = sp.toString();
       return api.get(`/admin/team-stats/${adminUserId}/hours` + (qs ? `?${qs}` : ''));
     },
+    teamStatsRepeatWork: (adminUserId, params) => {
+      const sp = new URLSearchParams();
+      if (params?.from) sp.set('from', params.from);
+      if (params?.to) sp.set('to', params.to);
+      const qs = sp.toString();
+      return api.get(`/admin/team-stats/${adminUserId}/repeat-work` + (qs ? `?${qs}` : ''));
+    },
     teamStatsErrors: (adminUserId, params) => {
       const sp = new URLSearchParams();
       if (params?.from) sp.set('from', params.from);
@@ -201,6 +208,8 @@ export const api = {
     repeatReasons: () => api.get('/jobs/repeat-reasons'),
     setRepeatReason: (id, repeat_reason, repeat_reason_notes) =>
       api.put(`/jobs/${id}/repeat-reason`, { repeat_reason, repeat_reason_notes }),
+    setRepeatResponsibles: (id, admin_user_ids) =>
+      api.put(`/jobs/${id}/repeat-responsibles`, { admin_user_ids }),
     forRepeatLink: (q) => {
       const qs = q != null && String(q).trim() !== '' ? `?q=${encodeURIComponent(String(q).trim())}` : '';
       return api.get(`/jobs/for-repeat-link${qs}`);
