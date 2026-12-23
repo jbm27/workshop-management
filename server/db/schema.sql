@@ -244,6 +244,16 @@ CREATE TABLE IF NOT EXISTS job_mechanics (
 );
 CREATE INDEX IF NOT EXISTS idx_job_mechanics_user ON job_mechanics(admin_user_id);
 
+-- Employees responsible for a repeat job (cost splits equally among them once the job is closed)
+CREATE TABLE IF NOT EXISTS repeat_job_responsibles (
+  job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  admin_user_id INTEGER NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,
+  assigned_by_admin_user_id INTEGER REFERENCES admin_users(id),
+  assigned_at TEXT DEFAULT (datetime('now')),
+  PRIMARY KEY (job_id, admin_user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_repeat_job_responsibles_user ON repeat_job_responsibles(admin_user_id);
+
 -- Customer portal: M-Pesa confirmation codes customers submit; staff confirm them into real payments
 CREATE TABLE IF NOT EXISTS portal_payment_claims (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

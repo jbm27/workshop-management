@@ -7,6 +7,7 @@ import { getAverageLabourCostPerHour, setAverageLabourCostPerHour } from '../wor
 import { syncLabourLinesForJob } from '../jobInvoiceLabour.js';
 import { hoursWorkedByAdminInRange } from '../services/attendanceService.js';
 import { streamWeeklyReportPdf } from '../teamWeeklyReport.js';
+import { repeatWorkSharesInRange } from '../repeatJobCost.js';
 
 export const adminRouter = Router();
 
@@ -815,6 +816,8 @@ adminRouter.get('/team-stats', requireAdminPermission('can_view_statistics_repor
         )
         .get(uid, fromRaw, toRaw)?.n,
     ) || 0);
+  const repeatWorkMap = repeatWorkSharesInRange(fromRaw, toRaw);
+
   const tipsMap = new Map(
     db
       .prepare(
@@ -865,6 +868,8 @@ adminRouter.get('/team-stats', requireAdminPermission('can_view_statistics_repor
       errors_major: Number(errorsMap.get(id)?.major || 0),
       ...(config.features.tips ? { tips_total: Math.round(tipsMap.get(id) || 0) } : {}),
       positives_count: positivesCount(id),
+      repeat_work_cost: Math.round((Number(repeatWorkMap.get(id)?.total) || 0) * 100) / 100,
+      repeat_work_jobs: Number(repeatWorkMap.get(id)?.jobs?.length) || 0,
     };
   });
 
@@ -1035,5 +1040,30 @@ adminRouter.get('/team-stats/:adminUserId/hours', requireAdminPermission('can_vi
   });
 
   res.json({ from: fromRaw, to: toRaw, member, rows });
+});
+
+adminRouter.get('/team-stats/:adminUserId/repeat-work', requireAdminPermission('can_view_statistics_reports'), (req, res) => {
+  const adminUserId = Number(req.params.adminUserId);
+  const fromRaw = String(req.query.from || '').trim();
+  const toRaw = String(req.query.to || '').trim();
+  if (!Number.isFinite(adminUserId) || adminUserId <= 0) return res.status(400).json({ error: 'Invalid admin user id' });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fromRaw) || !/^\d{4}-\d{2}-\d{2}$/.test(toRaw)) {
+    return res.status(400).json({ error: 'from and to are required as YYYY-MM-DD' });
+  }
+  if (fromRaw > toRaw) return res.status(400).json({ error: 'from must be on or before to' });
+
+  const member = db
+    .prepare('SELECT id, username, display_name, active, is_mechanic FROM admin_users WHERE id = ?')
+    .get(adminUserId);
+  if (!member) return res.status(404).json({ error: 'Team member not found' });
+
+  const share = repeatWorkSharesInRange(fromRaw, toRaw).get(adminUserId);
+  res.json({
+    from: fromRaw,
+    to: toRaw,
+    member,
+    total: Math.round((Number(share?.total) || 0) * 100) / 100,
+    rows: share?.jobs || [],
+  });
 });
 

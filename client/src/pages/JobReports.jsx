@@ -80,11 +80,10 @@ export default function JobReports() {
     <>
       <h1 className="page-title">Job reports</h1>
       <p style={{ color: 'var(--text-muted)', marginTop: '-0.5rem', marginBottom: '1rem', maxWidth: '52rem' }}>
-        Financial figures match each job&apos;s invoice (ex-VAT subtotal vs internal costs: LPO/IPR allocations where set,
-        otherwise line purchase estimates; labour from time logs × rate). Repeat visit costs are included in the mother
-        job&apos;s total cost and profit (shown separately under Repeat job cost). Time is days from job creation until
-        vehicle release or completion, or until now if the vehicle is still in. Margins are undefined when the relevant
-        revenue is zero.
+        Financial figures match each job&apos;s invoice (ex-VAT). Spares margin uses LPO cost; stores margin uses IPR
+        cost; labour from time logs × rate. Linked repeat visit costs sit on the original job under Repeat job cost.
+        Standalone goodwill repeats are their own row with no profit figures. Time is days from job creation until
+        vehicle release or completion, or until now if the vehicle is still in.
       </p>
 
       <div className="card" style={{ marginBottom: '1rem' }}>
@@ -129,8 +128,9 @@ export default function JobReports() {
             Period summary ({payload.date_basis === 'completed' ? 'completed date' : 'created date'})
           </h3>
           <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', marginTop: 0 }}>
-            Money columns are period totals. Time, time to quote, spares/labour margins, and rating are averages across
-            jobs (rows without a value are omitted from that average). Profit margin is total profit ÷ total revenue.
+            Money columns are period totals (standalone goodwill rows are left out of profit and margin). Time, time to
+            quote, margins, and rating are averages across jobs (rows without a value are omitted). Profit margin is
+            total profit ÷ total revenue.
           </p>
           <div className="table-wrap">
             <table>
@@ -140,14 +140,10 @@ export default function JobReports() {
                   <th style={{ textAlign: 'right' }}>Time</th>
                   <th style={{ textAlign: 'right' }}>Time to quote</th>
                   <th style={{ textAlign: 'right' }}>Revenue</th>
-                  <th style={{ textAlign: 'right' }}>Total Cost</th>
                   <th style={{ textAlign: 'right' }}>Profit</th>
                   <th style={{ textAlign: 'right' }}>Profit margin</th>
-                  <th style={{ textAlign: 'right' }}>Spares cost</th>
-                  <th style={{ textAlign: 'right' }}>Spares revenue</th>
                   <th style={{ textAlign: 'right' }}>Spares margin</th>
-                  <th style={{ textAlign: 'right' }}>Labour cost</th>
-                  <th style={{ textAlign: 'right' }}>Labour revenue</th>
+                  <th style={{ textAlign: 'right' }}>Stores margin</th>
                   <th style={{ textAlign: 'right' }}>Labour margin</th>
                   <th style={{ textAlign: 'right' }}>Repeat job cost</th>
                   <th style={{ textAlign: 'right' }}>Rating</th>
@@ -164,14 +160,10 @@ export default function JobReports() {
                     {formatTimeToQuote(s.avg_time_to_quote_hours)}
                   </td>
                   <td style={{ textAlign: 'right' }}>{kes(s.sum_revenue)}</td>
-                  <td style={{ textAlign: 'right' }}>{kes(s.sum_total_cost)}</td>
                   <td style={{ textAlign: 'right' }}>{kes(s.sum_profit)}</td>
                   <td style={{ textAlign: 'right' }}>{pct(s.profit_margin_pct)}</td>
-                  <td style={{ textAlign: 'right' }}>{kes(s.sum_spares_cost)}</td>
-                  <td style={{ textAlign: 'right' }}>{kes(s.sum_spares_revenue)}</td>
                   <td style={{ textAlign: 'right' }}>{pct(s.avg_spares_margin_pct)}</td>
-                  <td style={{ textAlign: 'right' }}>{kes(s.sum_labour_cost)}</td>
-                  <td style={{ textAlign: 'right' }}>{kes(s.sum_labour_revenue)}</td>
+                  <td style={{ textAlign: 'right' }}>{pct(s.avg_stores_margin_pct)}</td>
                   <td style={{ textAlign: 'right' }}>{pct(s.avg_labour_margin_pct)}</td>
                   <td style={{ textAlign: 'right' }}>{kes(s.sum_repeat_job_costs ?? 0)}</td>
                   <td style={{ textAlign: 'right' }}>
@@ -226,14 +218,10 @@ export default function JobReports() {
                   <th style={{ textAlign: 'right' }}>Time</th>
                   <th style={{ textAlign: 'right' }}>Time to quote</th>
                   <th style={{ textAlign: 'right' }}>Revenue</th>
-                  <th style={{ textAlign: 'right' }}>Total Cost</th>
                   <th style={{ textAlign: 'right' }}>Profit</th>
                   <th style={{ textAlign: 'right' }}>Profit margin</th>
-                  <th style={{ textAlign: 'right' }}>Spares cost</th>
-                  <th style={{ textAlign: 'right' }}>Spares revenue</th>
                   <th style={{ textAlign: 'right' }}>Spares margin</th>
-                  <th style={{ textAlign: 'right' }}>Labour cost</th>
-                  <th style={{ textAlign: 'right' }}>Labour revenue</th>
+                  <th style={{ textAlign: 'right' }}>Stores margin</th>
                   <th style={{ textAlign: 'right' }}>Labour margin</th>
                   <th style={{ textAlign: 'right' }}>Repeat job cost</th>
                   <th>Rating</th>
@@ -241,10 +229,15 @@ export default function JobReports() {
               </thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={r.job_id}>
+                  <tr key={r.job_id} className={r.is_standalone_repeat ? 'job-report-standalone' : undefined}>
                     <td>
                       <Link to={`/jobs/${r.job_id}`}>{r.vehicle_label || r.job_number || '—'}</Link>
-                      {!r.has_invoice && (
+                      {r.is_standalone_repeat ? (
+                        <span style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                          Standalone repeat{r.repeat_reason_label ? ` · ${r.repeat_reason_label}` : ''}
+                        </span>
+                      ) : null}
+                      {!r.has_invoice && !r.is_standalone_repeat && (
                         <span style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)' }}>No invoice</span>
                       )}
                       {r.job_number ? (
@@ -267,22 +260,24 @@ export default function JobReports() {
                     >
                       {formatTimeToQuote(r.time_to_quote_hours)}
                     </td>
-                    <td style={{ textAlign: 'right' }}>{kes(r.revenue)}</td>
-                    <td style={{ textAlign: 'right' }}>{kes(r.total_cost)}</td>
-                    <td style={{ textAlign: 'right' }}>{kes(r.profit)}</td>
-                    <td style={{ textAlign: 'right' }}>{pct(r.profit_margin_pct)}</td>
-                    <td style={{ textAlign: 'right' }}>{kes(r.spares_cost)}</td>
-                    <td style={{ textAlign: 'right' }}>{kes(r.spares_revenue)}</td>
-                    <td style={{ textAlign: 'right' }}>{pct(r.spares_margin_pct)}</td>
-                    <td style={{ textAlign: 'right' }}>{kes(r.labour_cost)}</td>
-                    <td style={{ textAlign: 'right' }}>{kes(r.labour_revenue)}</td>
-                    <td style={{ textAlign: 'right' }}>{pct(r.labour_margin_pct)}</td>
+                    <td style={{ textAlign: 'right' }}>{r.is_standalone_repeat ? '—' : kes(r.revenue)}</td>
+                    <td style={{ textAlign: 'right' }}>{r.is_standalone_repeat ? '—' : kes(r.profit)}</td>
+                    <td style={{ textAlign: 'right' }}>{r.is_standalone_repeat ? '—' : pct(r.profit_margin_pct)}</td>
+                    <td style={{ textAlign: 'right' }} title="From LPO cost vs related line revenue">
+                      {r.is_standalone_repeat ? '—' : pct(r.spares_margin_pct)}
+                    </td>
+                    <td style={{ textAlign: 'right' }} title="From IPR (stores) cost vs related line revenue">
+                      {r.is_standalone_repeat ? '—' : pct(r.stores_margin_pct)}
+                    </td>
+                    <td style={{ textAlign: 'right' }}>{r.is_standalone_repeat ? '—' : pct(r.labour_margin_pct)}</td>
                     <td
                       style={{ textAlign: 'right' }}
                       title={
-                        r.repeat_visits?.length
-                          ? r.repeat_visits.map((v) => `${v.job_number}: ${v.repeat_reason_label} (${kes(v.cost)})`).join('\n')
-                          : 'Internal costs on all repeat visits linked to this job'
+                        r.is_standalone_repeat
+                          ? 'Internal cost of this standalone goodwill job'
+                          : r.repeat_visits?.length
+                            ? r.repeat_visits.map((v) => `${v.job_number}: ${v.repeat_reason_label} (${kes(v.cost)})`).join('\n')
+                            : 'Internal costs on all repeat visits linked to this job'
                       }
                     >
                       {kes(r.repeat_job_costs)}

@@ -22,6 +22,8 @@ export function isHistoricBillingExempt(jobRow) {
 
 function repeatVisitHandoverSuppressed(jobRow) {
   if (Number(jobRow?.is_repeat_job) !== 1) return false;
+  const relId = jobRow.related_job_id != null ? Number(jobRow.related_job_id) : 0;
+  if (!Number.isFinite(relId) || relId <= 0) return false;
   return String(jobRow?.related_job_status) !== 'completed';
 }
 
